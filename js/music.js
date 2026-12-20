@@ -202,12 +202,14 @@
   function cleanClip(v) {
     if (!v || typeof v !== 'object' || typeof v.name !== 'string') return null;
     const bpm = Number(v.bpm);
-    return {
-      name: v.name.slice(0, 60),
+    const o = {
+      name: v.name.slice(0, 80),
       start: Math.round(numIn(v.start, 1, MAX_BARS, 1)),   // compás de inicio (1 = el primero)
       bars: Math.round(numIn(v.bars, 1, MAX_BARS, 8)),
       bpm: Number.isFinite(bpm) && bpm >= 40 && bpm <= 300 ? Math.round(bpm * 10) / 10 : 0 // 0 = sin ajuste de tempo
     };
+    if (typeof v.lib === 'string' && v.lib.length <= 200) o.lib = v.lib;
+    return o;
   }
   function cleanSection(x, i) {
     const layers = {};

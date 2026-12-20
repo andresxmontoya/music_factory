@@ -52,6 +52,39 @@
     return { persistent, count: index.size };
   }
 
+  /* Librería base: regiones y ritmos (la estructura de carpetas esperada: REGIÓN / ritmo / audios). */
+  const BASE = [
+    { key: 'venezuela', match: 'venezuela', label: 'Ritmos Venezuela', rhythms: ['Gaita zuliana', 'Polo margariteño', 'Vals', 'Calipso', 'Joropo', 'Onda nueva', 'Merengue', 'Pasaje', 'Salsa', 'Parranda', 'Cumboto', 'Quichimba', 'Caraballeda', 'Aragua', 'Veleño', 'San Milán', 'Sangueo', 'Tarma', 'Patanemo'] },
+    { key: 'colombia', match: 'colombia', label: 'Ritmos Colombia', rhythms: ['Sentado', 'Chalupa', 'Fandango', 'Cumbia', 'Gaira Corrida', 'Merengue', 'Tambora', 'Guacerna', 'Chandé', 'Mapalé', 'Son de negro'] },
+    { key: 'africa', match: 'africa', label: 'Ritmos africanos', rhythms: ['Kawa', 'Ndombolo', 'Ayalé', 'Lanban', 'Djole', 'Semu foli', 'Gnawa', 'Sabar', 'Igbo'] },
+    { key: 'costarica', match: 'costarica', label: 'Ritmos Costa Rica', rhythms: ['Sincopao', 'Morano', 'Jacana', 'Capitana', 'Chocolate'] },
+    { key: 'cuba', match: 'cuba', label: 'Ritmos Cuba', rhythms: ['Songo', 'Guaguancó', 'Chachachá', 'Mozambique', 'Son', 'Makuta', 'Yambú', 'Columbia', 'Congo de comparsa', 'Pilón', 'Dengue', 'Bolero'] }
+  ];
+  const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  BASE.forEach(r => { r.rnorm = r.rhythms.map(norm); });
+
+  /* Región y ritmo de una muestra según las carpetas de su ruta (sin tildes ni mayúsculas). */
+  function classify(meta) {
+    if (meta._c) return meta._c;
+    const segs = meta.path.split('/').filter(Boolean).slice(0, -1).map(norm);
+    let region = BASE.find(r => segs.some(s => s.includes(r.match)));
+    let rhythm = null;
+    const search = region ? [region] : BASE;
+    for (const r of search) {
+      const i = r.rnorm.findIndex(rn => segs.includes(rn));
+      if (i >= 0) { region = r; rhythm = r.rhythms[i]; break; }
+    }
+    meta._c = { region: region ? region.key : null, rhythm };
+    return meta._c;
+  }
+
+  /* Cobertura: cuántos sonidos hay de cada ritmo de la lista base. */
+  function coverage() {
+    const counts = {};
+    index.forEach(m => { const c = classify(m); if (c.region && c.rhythm) { const k = c.region + '|' + c.rhythm; counts[k] = (counts[k] || 0) + 1; } });
+    return BASE.map(r => ({ key: r.key, label: r.label, rhythms: r.rhythms.map(n => ({ name: n, count: counts[r.key + '|' + n] || 0 })) }));
+  }
+
   const category = path => {
     const parts = path.split('/').filter(Boolean);
     return parts.length > 1 ? parts[parts.length - 2] : 'Sin carpeta';
@@ -168,7 +201,7 @@
   }
 
   MF.lib = {
-    init, add, getBuffer, remove, clear, audition, fromDrop, usage,
+    init, add, getBuffer, remove, clear, audition, fromDrop, usage, BASE, classify, coverage,
     list: () => Array.from(index.values()),
     get: id => index.get(id),
     isPersistent: () => persistent,

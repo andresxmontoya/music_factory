@@ -365,26 +365,58 @@
   const fmtSize = b => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
   const ASSIGN = MF.DRUMS.slice(0, 5).concat(MF.PLANES);
 
+  function fillSelect(sel, first, entries, keep) {
+    sel.textContent = '';
+    const o0 = el('option', null, first); o0.value = ''; sel.append(o0);
+    entries.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; sel.append(o); });
+    sel.value = entries.some(e => e[0] === keep) ? keep : '';
+  }
+
   function renderLib() {
     const all = MF.lib.list();
+    const cl = all.map(m => MF.lib.classify(m));
+    const regionSel = $('#lib-region'), rhythmSel = $('#lib-rhythm'), catSel = $('#lib-cat');
+
+    // región -> ritmo -> carpeta, cada filtro con sus conteos
+    const rc = {};
+    all.forEach((m, i) => { const r = cl[i].region; if (r) rc[r] = (rc[r] || 0) + 1; });
+    fillSelect(regionSel, 'Todas las regiones', MF.lib.BASE.filter(r => rc[r.key]).map(r => [r.key, r.label + ' (' + rc[r.key] + ')']), regionSel.value);
+    const region = regionSel.value;
+
+    const hc = {};
+    all.forEach((m, i) => {
+      const c = cl[i];
+      if (!c.rhythm || (region && c.region !== region)) return;
+      const k = c.region + '|' + c.rhythm;
+      hc[k] = (hc[k] || 0) + 1;
+    });
+    const rhythmEntries = [];
+    MF.lib.BASE.forEach(r => r.rhythms.forEach(n => {
+      const k = r.key + '|' + n;
+      if (hc[k]) rhythmEntries.push([k, (region ? '' : r.label.replace('Ritmos ', '') + ' · ') + n + ' (' + hc[k] + ')']);
+    }));
+    fillSelect(rhythmSel, 'Todos los ritmos', rhythmEntries, rhythmSel.value);
+    const rhythm = rhythmSel.value;
+    $('#lib-kit').disabled = !rhythm;
+
     const cats = {};
     all.forEach(m => { cats[m.category] = (cats[m.category] || 0) + 1; });
-    const sel = $('#lib-cat'), keep = sel.value;
-    sel.textContent = '';
-    const o0 = el('option', null, 'Todas las carpetas (' + all.length + ')'); o0.value = ''; sel.append(o0);
-    Object.keys(cats).sort((a, b) => a.localeCompare(b)).forEach(c => {
-      const o = el('option', null, c + ' (' + cats[c] + ')'); o.value = c; sel.append(o);
-    });
-    sel.value = cats[keep] ? keep : '';
+    fillSelect(catSel, 'Todas las carpetas', Object.keys(cats).sort((a, b) => a.localeCompare(b)).map(c => [c, c + ' (' + cats[c] + ')']), catSel.value);
+    const cat = catSel.value;
 
     const q = $('#lib-search').value.trim().toLowerCase();
-    const cat = sel.value;
-    const found = all.filter(m => (!cat || m.category === cat) && (!q || (m.path + ' ' + m.name).toLowerCase().includes(q)))
-      .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+    const found = all.filter((m, i) => {
+      const c = cl[i];
+      return (!region || c.region === region) && (!rhythm || (c.region + '|' + c.rhythm) === rhythm) &&
+        (!cat || m.category === cat) && (!q || (m.path + ' ' + m.name).toLowerCase().includes(q));
+    }).sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+
     const bytes = all.reduce((a, m) => a + m.size, 0);
     $('#lib-info').textContent = all.length
       ? all.length + ' sonidos · ' + fmtSize(bytes) + (MF.lib.isPersistent() ? '' : ' · solo en esta sesión')
       : 'vacía';
+    renderCover();
+
     const box = $('#lib-list');
     box.textContent = '';
     found.slice(0, LIB.limit).forEach(m => {
@@ -395,8 +427,11 @@
       const asg = el('select'); asg.dataset.a = 'assign'; asg.setAttribute('aria-label', 'Asignar ' + m.name + ' a una pista');
       const o = el('option', null, '→ pista…'); o.value = ''; asg.append(o);
       ASSIGN.forEach(n => { const op = el('option', null, MF.LABELS[n]); op.value = n; asg.append(op); });
+      const g = el('optgroup'); g.label = 'Como clip largo en…';
+      MF.TRACKS.forEach(n => { const op = el('option', null, MF.LABELS[n]); op.value = 'clip:' + n; g.append(op); });
+      asg.append(g);
       const del = el('button', null, '✕'); del.type = 'button'; del.dataset.a = 'del'; del.title = 'Quitar de la biblioteca';
-      row.append(play, nm, el('span', 'tag', m.category), el('span', 'sz', fmtSize(m.size)), asg, del);
+      row.append(play, nm, el('span', 'tag', cl[all.indexOf(m)] && cl[all.indexOf(m)].rhythm ? cl[all.indexOf(m)].rhythm : m.category), el('span', 'sz', fmtSize(m.size)), asg, del);
       box.append(row);
     });
     if (found.length > LIB.limit) {
@@ -404,9 +439,82 @@
       more.type = 'button'; more.dataset.a = 'more';
       box.append(more);
     } else if (all.length && !found.length) {
-      box.append(el('span', 'hint', 'Ningún sonido coincide con la búsqueda.'));
+      box.append(el('span', 'hint', 'Ningún sonido coincide con los filtros.'));
     }
   }
+
+  /* Cobertura de la librería base: qué ritmos de la lista ya tienen audios y cuáles faltan. */
+  function renderCover() {
+    const cov = MF.lib.coverage();
+    let have = 0, total = 0;
+    const body = $('#lib-cover-body');
+    body.textContent = '';
+    cov.forEach(r => {
+      const sec = el('div');
+      const got = r.rhythms.filter(x => x.count).length;
+      have += got; total += r.rhythms.length;
+      sec.append(el('h4', null, r.label + ' · ' + got + '/' + r.rhythms.length));
+      const chips = el('div', 'cover-chips');
+      r.rhythms.forEach(x => {
+        const c = el('button', 'cchip' + (x.count ? ' has' : ''), x.count ? x.name + ' (' + x.count + ')' : x.name);
+        c.type = 'button'; c.disabled = !x.count;
+        c.dataset.region = r.key; c.dataset.rhythm = x.name;
+        c.title = x.count ? 'Ver estos sonidos' : 'Sin audios todavía';
+        chips.append(c);
+      });
+      sec.append(chips);
+      body.append(sec);
+    });
+    $('#lib-cover-sum').textContent = 'Librería base: ' + have + ' de ' + total + ' ritmos con audios' + (have < total ? ' (ver cuáles faltan)' : '');
+  }
+  $('#lib-cover-body').addEventListener('click', e => {
+    const c = e.target.closest('.cchip.has');
+    if (!c) return;
+    $('#lib-region').value = c.dataset.region;
+    renderLib();
+    $('#lib-rhythm').value = c.dataset.region + '|' + c.dataset.rhythm;
+    LIB.limit = 80;
+    renderLib();
+  });
+  ['#lib-region', '#lib-rhythm'].forEach(id => $(id).addEventListener('change', () => {
+    if (id === '#lib-region') $('#lib-rhythm').value = '';
+    LIB.limit = 80;
+    renderLib();
+  }));
+
+  /* Kit del ritmo: un sonido de cada instrumento (por nombre de archivo) en Perc 1–8. */
+  const stemOf = n => n.replace(/\.[^.]+$/, '').toLowerCase().replace(/[\s_\-.]*\d+$/, '').replace(/[\s_\-.]*(loop|solo|take|v)$/, '');
+  $('#lib-kit').addEventListener('click', async () => {
+    const rhythm = $('#lib-rhythm').value;
+    if (!rhythm) return;
+    const items = MF.lib.list().filter(m => { const c = MF.lib.classify(m); return (c.region + '|' + c.rhythm) === rhythm; })
+      .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+    const groups = new Map();
+    items.forEach(m => { const k = stemOf(m.name); if (!groups.has(k)) groups.set(k, m); });
+    setStatus('Montando el kit…', 'busy');
+    const picks = [];
+    let loops = 0;
+    for (const m of groups.values()) {
+      if (picks.length >= MF.PLANES.length) break;
+      try {
+        const buf = await MF.lib.getBuffer(m.id);
+        if (buf.duration > 4) { loops++; continue; } // audios largos: mejor como clip
+        picks.push([m, buf]);
+      } catch (e) { /* se omite */ }
+    }
+    if (!picks.length) { setStatus('Ese ritmo solo tiene audios largos (loops). Colócalos con "Como clip largo en…".', 'error'); return; }
+    remember();
+    MF.PLANES.forEach((n, i) => {
+      if (picks[i]) {
+        MF.audio.sample[n] = picks[i][1];
+        state.tracks[n].sample = { name: picks[i][0].name, lib: picks[i][0].id };
+        revealed[n] = true;
+      }
+    });
+    paintAudio();
+    changed();
+    setStatus('Kit montado en Perc 1–' + picks.length + ': ' + picks.map(p => p[0].name.replace(/\.[^.]+$/, '')).join(', ') + '.' + (loops ? ' ' + loops + ' audios largos quedaron fuera (úsalos como clip).' : ''), 'ok');
+  });
 
   async function importItems(items) {
     if (!items.length) return;
@@ -469,6 +577,16 @@
     try {
       const buf = await MF.lib.getBuffer(id);
       const m = MF.lib.get(id);
+      if (lane.startsWith('clip:')) {
+        const n = lane.slice(5), barSec = (60 / state.bpm) * 4;
+        remember();
+        MF.audio.clip[n] = buf;
+        state.tracks[n].clip = { name: m.name, lib: id, start: 1, bars: Math.max(1, Math.min(MF.MAX_BARS, Math.round(buf.duration / barSec))), bpm: 0 };
+        paintAudio();
+        changed();
+        setStatus(m.name + ' colocado como clip en ' + laneName(n) + ' (' + buf.duration.toFixed(1) + ' s). Ajusta inicio, compases y BPM original en "Audio importado".', 'ok');
+        return;
+      }
       remember();
       MF.audio.sample[lane] = buf;
       state.tracks[lane].sample = { name: m.name, lib: id };
@@ -487,6 +605,11 @@
       const smp = state.tracks[n].sample;
       if (!smp || !smp.lib || MF.audio.sample[n] || !MF.lib.get(smp.lib)) continue;
       try { MF.audio.sample[n] = await MF.lib.getBuffer(smp.lib); any = true; } catch (e) { /* queda marcada como faltante */ }
+    }
+    for (const n of MF.TRACKS) {
+      const c = state.tracks[n].clip;
+      if (!c || !c.lib || MF.audio.clip[n] || !MF.lib.get(c.lib)) continue;
+      try { MF.audio.clip[n] = await MF.lib.getBuffer(c.lib); any = true; } catch (e) { /* queda marcada como faltante */ }
     }
     if (any) paintAudio();
   }
