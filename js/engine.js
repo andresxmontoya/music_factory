@@ -288,8 +288,10 @@
         if (!go) return;
         const dur = c.bars * MF.STEPS * stepDur;
         const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
-        src.buffer = buf;
-        src.playbackRate.value = c.bpm > 0 ? s.bpm / c.bpm : 1; // ajuste de tempo por velocidad (cambia el tono)
+        const r = MF.dsp.clipRatio(c, s.bpm), sb = r ? MF.dsp.cached(buf, r) : null;
+        src.buffer = sb || buf;
+        // con time-stretch el clip ya viene ajustado; si no, se ajusta por velocidad (cambia el tono)
+        src.playbackRate.value = sb ? 1 : (c.bpm > 0 ? s.bpm / c.bpm : 1);
         g.gain.setValueAtTime(0.9, t);
         g.gain.setValueAtTime(0.9, Math.max(t, t + dur - 0.03));
         g.gain.linearRampToValueAtTime(0, t + dur);
@@ -482,6 +484,7 @@
     start(opts) {
       this.ensure();
       if (this.playing) return;
+      MF.dsp.prepare(this.state);
       this.playing = true;
       this.step = 0;
       this.bar = 0;
@@ -572,6 +575,7 @@
   /* ---------- renderizado sin conexión ---------- */
   async function renderBuffer(state, bars, opts) {
     const o = opts || {};
+    MF.dsp.prepare(state);
     const sr = 44100, stepDur = 60 / state.bpm / 4, pl = plan(state, bars);
     const total = pl.length * 16 * stepDur + 2.5; // cola para delay y reverb
     const ctx = new OfflineAudioContext(2, Math.ceil(total * sr), sr);

@@ -201,6 +201,10 @@
     o.att = Math.round(numIn(v.att, 0, 500, 0));                  // ataque (ms)
     o.dec = Math.round(numIn(v.dec, 0, 4000, 0));                 // caída (ms); 0 = natural
     o.rev = !!v.rev;
+    if (Array.isArray(v.cut) && v.cut.length === 2 && v.lib) { // trozo de un audio de la biblioteca (chop): [desde, hasta] en segundos
+      const f = numIn(v.cut[0], 0, 3600, 0), t = numIn(v.cut[1], 0, 3600, 0);
+      if (t > f) o.cut = [Math.round(f * 1000) / 1000, Math.round(t * 1000) / 1000];
+    }
     o.choke = Math.round(numIn(v.choke, 0, 4, 0));                // grupo de corte (0 = ninguno)
     o.mode = v.mode === 'vel' ? 'vel' : 'rr';                     // variantes: round-robin o por velocidad
     o.human = Math.round(numIn(v.human, 0, 1, 0) * 100) / 100;    // humanización
@@ -219,6 +223,7 @@
       bpm: Number.isFinite(bpm) && bpm >= 40 && bpm <= 300 ? Math.round(bpm * 10) / 10 : 0 // 0 = sin ajuste de tempo
     };
     if (typeof v.lib === 'string' && v.lib.length <= 200) o.lib = v.lib;
+    o.keep = v.keep !== false; // ajustar al tempo sin cambiar el tono (time-stretch)
     return o;
   }
   function cleanSection(x, i) {

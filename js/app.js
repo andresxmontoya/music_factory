@@ -46,11 +46,14 @@
     sync();
     setStatus('Deshecho.', '');
   }
+  let prepT = 0;
   function changed() {
     paintLanes();
     paintMixer();
     if (player.engine) player.engine.applyState(state);
     saveSoon();
+    clearTimeout(prepT); // los clips ajustados al tempo se calculan antes de que haga falta
+    prepT = setTimeout(() => { try { MF.dsp.prepare(state); } catch (e) { /* se usará el ajuste por velocidad */ } }, 300);
   }
 
   /* ---------- reproductor ---------- */
@@ -610,7 +613,11 @@
     for (const n of MF.TRACKS) {
       const smp = state.tracks[n].sample;
       if (!smp || !smp.lib || MF.audio.sample[n] || !MF.lib.get(smp.lib)) continue;
-      try { MF.audio.sample[n] = await MF.lib.getBuffer(smp.lib); any = true; } catch (e) { /* queda marcada como faltante */ }
+      try {
+        const full = await MF.lib.getBuffer(smp.lib);
+        MF.audio.sample[n] = smp.cut ? MF.dsp.slice(full, smp.cut[0], smp.cut[1]) : full;
+        any = true;
+      } catch (e) { /* queda marcada como faltante */ }
     }
     for (const n of MF.TRACKS) {
       const sp = state.tracks[n].sample;
@@ -666,6 +673,45 @@
     }
   });
 
+  /* BPM probable de un clip: lo pone como "BPM original" y ajusta los compases. */
+  function detectClipBpm(track) {
+    const buf = MF.audio.clip[track], c = state.tracks[track].clip;
+    if (!buf || !c) { setStatus('Ese clip no está cargado.', 'error'); return; }
+    const r = MF.dsp.detectBpm(buf);
+    if (!r) { setStatus('No pude detectar un pulso claro en ese audio. Escribe el BPM original a mano.', 'error'); return; }
+    remember();
+    c.bpm = r.bpm; c.bars = Math.max(1, Math.min(MF.MAX_BARS, r.bars)); c.keep = true;
+    paintAudio(); changed();
+    setStatus('BPM detectado: ' + r.bpm + ' (' + r.bars + ' compases). El clip ahora sigue el tempo del proyecto (' + state.bpm + '). Si suena a la mitad o al doble, corrige el BPM original.', 'ok');
+  }
+
+  /* Corta un loop en sus golpes y los reparte en las pistas Perc 1–8, con el ritmo del primer compás. */
+  function chopClip(track) {
+    const buf = MF.audio.clip[track], c = state.tracks[track].clip;
+    if (!buf || !c) { setStatus('Ese clip no está cargado.', 'error'); return; }
+    const hits = MF.dsp.onsets(buf, MF.PLANES.length);
+    if (hits.length < 2) { setStatus('No encontré golpes separados en ese audio. Prueba con un loop más percusivo.', 'error'); return; }
+    const det = c.bpm > 0 ? null : MF.dsp.detectBpm(buf);
+    const bpm = c.bpm > 0 ? c.bpm : (det ? det.bpm : state.bpm);
+    const stepSec = 60 / bpm / 4;
+    remember();
+    const pat = state.bank[state.slot];
+    MF.PLANES.forEach(n => pat[n].fill(0));
+    hits.forEach((t0, k) => {
+      const n = MF.PLANES[k];
+      const t1 = Math.min(hits[k + 1] != null ? hits[k + 1] : buf.duration, t0 + 1.5, buf.duration);
+      MF.audio.sample[n] = MF.dsp.slice(buf, t0, t1);
+      const meta = { name: c.name.replace(/\.[^.]+$/, '') + ' · ' + (k + 1) };
+      if (c.lib) { meta.lib = c.lib; meta.cut = [t0, t1]; }
+      state.tracks[n].sample = meta;
+      const step = Math.round(t0 / stepSec);
+      if (step >= 0 && step < MF.STEPS) pat[n][step] = 1;
+      revealed[n] = true;
+    });
+    MF.PLANES.forEach(n => paintTrack(n)); paintAudio(); paintMasks(); changed();
+    setStatus('Loop cortado en ' + hits.length + ' pads (Perc 1–' + hits.length + ') con su ritmo del primer compás, a ' + bpm + ' BPM. Quita el clip original si solo quieres los pads.' + (c.lib ? '' : ' Estos pads no vienen de la biblioteca: tras recargar la página habrá que volver a cargarlos.'), 'ok');
+  }
+
   function paintAudio() {
     const box = $('#audio-list');
     box.textContent = '';
@@ -720,6 +766,15 @@
             row.append(add);
           }
         }
+        if (kind === 'clip') {
+          const kl = el('label', null, 'Mantener tono'), kc = el('input'); kc.type = 'checkbox'; kc.checked = v.keep !== false; kc.dataset.k = 'keep';
+          kl.title = 'Ajusta el clip al tempo del proyecto sin cambiar su tono (time-stretch, entre 0.5x y 2x)';
+          kl.append(kc); row.append(kl);
+          const db = el('button', 'btn', 'Detectar BPM'); db.type = 'button'; db.dataset.detect = '1';
+          const cb = el('button', 'btn', 'Cortar en pads'); cb.type = 'button'; cb.dataset.chop = '1';
+          cb.title = 'Separa los golpes del loop y los reparte en Perc 1–8 con su ritmo original';
+          row.append(db, cb);
+        }
         const rm = el('button', 'btn', 'Quitar'); rm.type = 'button'; rm.dataset.rm = '1';
         row.append(rm);
         box.append(row);
@@ -729,6 +784,8 @@
   $('#audio-list').addEventListener('click', e => {
     const row0 = e.target.closest('.arow');
     if (row0 && e.target.closest('[data-altadd]')) { pickAudio(row0.dataset.track, 'alt'); return; }
+    if (row0 && e.target.closest('[data-detect]')) { detectClipBpm(row0.dataset.track); return; }
+    if (row0 && e.target.closest('[data-chop]')) { chopClip(row0.dataset.track); return; }
     const ar = e.target.closest('[data-altrm]');
     if (ar && row0) {
       remember();
@@ -759,7 +816,8 @@
     if (!i || !row) return;
     remember();
     const t = state.tracks[row.dataset.track];
-    t.clip = MF.sanitize({ tracks: { [row.dataset.track]: { clip: Object.assign({}, t.clip, { [i.dataset.k]: +i.value }) } } }, state).tracks[row.dataset.track].clip;
+    const cv = i.type === 'checkbox' ? i.checked : +i.value;
+    t.clip = MF.sanitize({ tracks: { [row.dataset.track]: { clip: Object.assign({}, t.clip, { [i.dataset.k]: cv }) } } }, state).tracks[row.dataset.track].clip;
     paintAudio(); changed();
   });
 
