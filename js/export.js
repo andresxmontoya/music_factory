@@ -60,6 +60,13 @@
     perc: 'percusion', bass: 'bajo', lead: 'lead', fx: 'efectos_transicion'
   };
 
+  function stemSlug(n, state) {
+    if (SLUG[n]) return SLUG[n];
+    const t = state.tracks[n].sample;
+    const base = t ? t.name.replace(/\.[^.]+$/, '') : n;
+    return (n + '_' + base).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+  }
+
   /* ¿suena esta pista en algún momento del plan? */
   function hasHits(pl, n, state) {
     if (state && state.tracks[n].clip && MF.audio.clip[n]) return true;
@@ -75,7 +82,8 @@
     const state = MF.cloneState(live); // el solo no debe dejar pistas en silencio en los stems
     MF.TRACKS.forEach(n => { state.tracks[n].solo = false; });
     const pl = MF.plan(state, bars);
-    const names = MF.TRACKS.filter(n => !state.tracks[n].mute && hasHits(pl, n, state));
+    const names = MF.TRACKS.filter(n => !state.tracks[n].mute && hasHits(pl, n, state) &&
+      (!MF.PLANES.includes(n) || (state.tracks[n].sample && MF.audio.sample[n]))); // una pista libre sin muestra no suena
     if (pl.some(b => b.sec && (b.sec.crash || b.sec.riser || b.sec.fill))) names.push('fx');
 
     const files = [];
@@ -87,9 +95,9 @@
     await add('00_mezcla.wav', MF.encodeWav(await MF.renderBuffer(state, bars), true));
     for (let i = 0; i < names.length; i++) {
       const n = names[i];
-      say('Stem ' + (i + 1) + '/' + names.length + ': ' + (MF.LABELS[n] || 'Efectos'));
+      say('Stem ' + (i + 1) + '/' + names.length + ': ' + (n === 'fx' ? 'Efectos' : MF.LABELS[n]));
       const buf = await MF.renderBuffer(state, bars, { only: n, flat: true });
-      await add(String(i + 1).padStart(2, '0') + '_' + SLUG[n] + '.wav', MF.encodeWav(buf, false));
+      await add(String(i + 1).padStart(2, '0') + '_' + stemSlug(n, state) + '.wav', MF.encodeWav(buf, false));
     }
     return makeZip(files);
   }
@@ -97,7 +105,8 @@
   /* ---------- MIDI (formato 1) ---------- */
   const PPQ = 480;
   const STEP_TICKS = PPQ / 4;
-  const DRUM_NOTE = { kick: 36, clap: 39, hat: 42, ohat: 46, perc: 37 };
+  // p1–p8 → percusión latina de General MIDI: bongós, congas, timbales, cabasa y maracas
+  const DRUM_NOTE = { kick: 36, clap: 39, hat: 42, ohat: 46, perc: 37, p1: 60, p2: 61, p3: 64, p4: 70, p5: 65, p6: 66, p7: 69, p8: 56 };
 
   function vlq(v) {
     const out = [v & 0x7f];

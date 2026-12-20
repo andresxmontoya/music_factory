@@ -155,7 +155,7 @@
       TRACKS.forEach(n => {
         const t = s.tracks[n], st = this.strip[n];
         const audible = !t.mute && (!anySolo || t.solo);
-        this._set(this.tg[n].gain, audible ? t.vol * TRIM[n] : 0);
+        this._set(this.tg[n].gain, audible ? t.vol * (TRIM[n] || 0.8) : 0);
         this._set(st.low.gain, t.eqLow || 0);
         this._set(st.mid.gain, t.eqMid || 0);
         this._set(st.high.gain, t.eqHigh || 0);
@@ -196,6 +196,11 @@
         const v = step % 4 === 2 ? 0.9 : (step % 2 ? 0.45 : 0.65);
         if (smp('hat')) this.hit('hat', smp('hat'), t, v); else this.hat(t, v);
       }
+      MF.PLANES.forEach(n => {
+        if (!pat[n][step] || !on(n) || !aud(n)) return;
+        const b = smp(n);
+        if (b) this.hit(n, b, t, 0.9); // sin muestra asignada la pista calla
+      });
       if (pat.ohat[step] && on('ohat') && aud('ohat')) { if (smp('ohat')) this.hit('ohat', smp('ohat'), t, 0.8); else this.ohat(t, 0.8); }
       if (pat.perc[step] && on('perc') && aud('perc')) { if (smp('perc')) this.hit('perc', smp('perc'), t, 0.8); else this.perc(t, 0.8, step); }
       MELODIC.forEach(n => {

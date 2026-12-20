@@ -151,9 +151,28 @@
           <option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option>
         </select>
       </label>
+      <button id="btn-lane" class="btn" type="button" title="Muestra otra pista de percusión libre (Perc 1–8)">+ Pista de percusión</button>
       <span class="hint">Cada sección de la canción elige cuál de los cuatro patrones suena.</span>
     </div>
     <div class="seqscroll"><div id="seq" class="seq"></div></div>
+  </section>
+
+  <section class="panel libpanel" id="libpanel" aria-labelledby="lib-title">
+    <div class="songhead">
+      <h2 id="lib-title">Biblioteca de sonidos</h2>
+      <span id="lib-info" class="song-info">vacía</span>
+    </div>
+    <div class="lib-actions">
+      <button id="lib-folder" class="btn primary" type="button">Importar carpeta</button>
+      <button id="lib-files" class="btn" type="button">Importar archivos</button>
+      <input id="lib-search" type="search" placeholder="Buscar: llamador, tambora, guache, bombo…" autocomplete="off" spellcheck="false">
+      <select id="lib-cat" aria-label="Carpeta"><option value="">Todas las carpetas</option></select>
+      <button id="lib-clear" class="btn" type="button">Vaciar</button>
+    </div>
+    <p class="hint" id="lib-hint">Importa o arrastra aquí la carpeta con tus baterías y percusiones (MP3, WAV, OGG, M4A, FLAC, AIFF). Se guardan en este navegador y se decodifican solo cuando las escuchas o las asignas. Elige "→ pista…" en una fila para ponerla en la batería o en una pista de percusión libre (Perc 1–8).</p>
+    <div id="lib-list" class="lib-list"></div>
+    <input id="lib-in-folder" type="file" webkitdirectory multiple hidden>
+    <input id="lib-in-files" type="file" multiple accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.aif,.aiff" hidden>
   </section>
 
   <section class="panel mixpanel" aria-labelledby="mix-title">
@@ -209,6 +228,7 @@
 <script src="js/music.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/export.js"></script>
+<script src="js/library.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/app.js"></script>
 </body>

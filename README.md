@@ -13,6 +13,8 @@ Pides una canción, la IA compone los patrones y la estructura, tú la retocas y
 - **Estilos rápidos**: techno, house, trance, acid, electro, drum & bass, ambient.
 - **Mezclador**: canal por pista con volumen, pan, EQ de 3 bandas, envíos a delay y reverb, mute/solo y medidores; master con limitador. Doble clic en un control lo restablece. Con "Solo la mezcla" la IA ajusta todo esto ("más graves", "más ancho", "bajo más limpio").
 - **Audio importado** (MP3, WAV, OGG, M4A): en cada pista de batería, *Sonido* sustituye la voz sintética por tu one-shot; en cualquier canal, *Clip* coloca un audio largo desde un compás, con ajuste opcional de tempo por velocidad (cambia el tono). Pasa por el mismo canal (EQ, pan, envíos) y entra en la mezcla y en los stems. El proyecto guarda solo los nombres: al reabrirlo hay que volver a cargar los archivos.
+- **Biblioteca de sonidos**: importa o arrastra carpetas enteras de baterías y percusiones (MP3, WAV, OGG, M4A, FLAC, AIFF). Se guardan en el navegador (IndexedDB), con búsqueda y filtro por carpeta, y se decodifican solo al escucharlas o asignarlas, así que sirve para bibliotecas grandes. Desde cada fila las asignas a la batería o a una de las ocho **pistas de percusión libres** (Perc 1–8, que toman el nombre de la muestra). Las asignaciones se restauran al reabrir el proyecto.
+- **Estilos colombianos**: Cumbia y Champeta crean la base electrónica y dejan los patrones de llamador, tambor alegre, tambora y guache en Perc 1–4, listos para tus muestras. Son puntos de partida inspirados en esos ritmos, editables. Con API key, Claude lee los nombres de tus muestras y compone con ellas.
 - **Exportar**: mezcla en WAV, stems en ZIP (mezcla + una pista por instrumento + efectos, alineados) y MIDI (una pista por instrumento, batería en el canal 10).
 - Guardar y cargar proyectos (JSON), deshacer, y guardado automático en el navegador.
 
@@ -36,6 +38,7 @@ css/style.css     estilos
 js/music.js       modelo de datos, escalas, generadores por estilo
 js/engine.js      motor de audio (Web Audio), secuenciador, render sin conexión
 js/export.js      stems en ZIP y MIDI
+js/library.js     biblioteca de sonidos (IndexedDB)
 js/ai.js          cliente de la API de Anthropic
 js/app.js         interfaz
 ```

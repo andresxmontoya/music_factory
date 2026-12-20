@@ -26,12 +26,15 @@
     pentamenor: { label: 'Pentatónica menor', iv: [0, 3, 5, 7, 10] }
   };
 
-  const DRUMS = ['kick', 'clap', 'hat', 'ohat', 'perc'];
+  // p1–p8: pistas de percusión libres para muestras de la biblioteca del usuario (llamador, alegre, tambora, guache…)
+  const PLANES = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'];
+  const DRUMS = ['kick', 'clap', 'hat', 'ohat', 'perc'].concat(PLANES);
   const MELODIC = ['bass', 'lead'];
   const TRACKS = DRUMS.concat(MELODIC);
   const LABELS = {
     kick: 'Bombo', clap: 'Clap', hat: 'Hi-hat', ohat: 'Hi-hat abierto',
-    perc: 'Percusión', bass: 'Bajo', lead: 'Lead'
+    perc: 'Percusión', bass: 'Bajo', lead: 'Lead',
+    p1: 'Perc 1', p2: 'Perc 2', p3: 'Perc 3', p4: 'Perc 4', p5: 'Perc 5', p6: 'Perc 6', p7: 'Perc 7', p8: 'Perc 8'
   };
   const WAVES = ['sawtooth', 'square', 'triangle', 'sine'];
   const WAVE_LABELS = { sawtooth: 'Sierra', square: 'Cuadrada', triangle: 'Triángulo', sine: 'Seno' };
@@ -155,6 +158,10 @@
         hat: strip({ vol: 0.6, pan: 0.2 }),
         ohat: strip({ vol: 0.55, pan: -0.2 }),
         perc: strip({ vol: 0.6, pan: 0.3 }),
+        p1: strip({ vol: 0.75, pan: -0.15 }), p2: strip({ vol: 0.75, pan: 0.2 }),
+        p3: strip({ vol: 0.8, pan: 0 }), p4: strip({ vol: 0.55, pan: 0.35 }),
+        p5: strip({ vol: 0.7, pan: -0.35 }), p6: strip({ vol: 0.7, pan: 0.45 }),
+        p7: strip({ vol: 0.7, pan: -0.5 }), p8: strip({ vol: 0.7, pan: 0.1 }),
         bass: strip({ vol: 0.85, wave: 'sawtooth', cutoff: 700, res: 6, decay: 0.22, octave: -2 }),
         lead: strip({ vol: 0.6, sendD: 1, sendV: 1, wave: 'square', cutoff: 2600, res: 3, decay: 0.18, octave: -1 })
       }
@@ -187,7 +194,10 @@
   }
   /* Audio importado: aquí solo van los metadatos; el audio decodificado vive en MF.audio (memoria). */
   function cleanSample(v) {
-    return v && typeof v === 'object' && typeof v.name === 'string' ? { name: v.name.slice(0, 60) } : null;
+    if (!v || typeof v !== 'object' || typeof v.name !== 'string') return null;
+    const o = { name: v.name.slice(0, 80) };
+    if (typeof v.lib === 'string' && v.lib.length <= 200) o.lib = v.lib; // id en la biblioteca persistente
+    return o;
   }
   function cleanClip(v) {
     if (!v || typeof v !== 'object' || typeof v.name !== 'string') return null;
@@ -204,7 +214,9 @@
     TRACKS.forEach(n => { layers[n] = true; });
     if (Array.isArray(x.layers)) {
       const set = x.layers.map(String);
-      TRACKS.forEach(n => { layers[n] = set.includes(n); });
+      // las pistas de percusión libres que la lista no menciona se dejan activas (solo suenan si el patrón tiene golpes)
+      const mentionsP = set.some(x => PLANES.includes(x));
+      TRACKS.forEach(n => { layers[n] = set.includes(n) || (!mentionsP && PLANES.includes(n)); });
     } else if (x.layers && typeof x.layers === 'object') {
       TRACKS.forEach(n => { layers[n] = x.layers[n] !== false; });
     }
@@ -324,10 +336,15 @@
   function toCompact(s) {
     const str = a => a.map(v => (v ? 'x' : '.')).join('');
     const nstr = a => a.map(v => (v == null ? '.' : String(v))).join('');
-    const pat = p => ({
-      kick: str(p.kick), clap: str(p.clap), hat: str(p.hat), ohat: str(p.ohat), perc: str(p.perc),
-      bass: nstr(p.bass), lead: nstr(p.lead)
-    });
+    const lanes = PLANES.filter(n => s.tracks[n].sample);
+    const pat = p => {
+      const o = {
+        kick: str(p.kick), clap: str(p.clap), hat: str(p.hat), ohat: str(p.ohat), perc: str(p.perc),
+        bass: nstr(p.bass), lead: nstr(p.lead)
+      };
+      lanes.forEach(n => { o[n] = str(p[n]); });
+      return o;
+    };
     const syn = tr => ({
       wave: tr.wave, cutoff: Math.round(tr.cutoff), res: +tr.res.toFixed(1),
       decay: +tr.decay.toFixed(2), octave: tr.octave
@@ -342,6 +359,7 @@
       },
       synth: { bass: syn(s.tracks.bass), lead: syn(s.tracks.lead) },
       mixer: mixerCompact(s),
+      muestras: lanes.reduce((o, n) => { o[n] = s.tracks[n].sample.name; return o; }, {}),
       patterns,
       sections: s.song.sections.map(x => ({
         nombre: x.name, bars: x.bars, pattern: LETTERS[x.pattern],
@@ -397,6 +415,39 @@
 
   /* ---------- estilos (cada uno genera un patrón base) ---------- */
   const STYLES = {
+    cumbia: {
+      label: 'Cumbia',
+      make() {
+        return {
+          name: 'Cumbia electrónica', bpm: int(88, 100), swing: int(8, 18), scale: pick(['pentamenor', 'menor']),
+          fx: { delay: between(0.2, 0.35), reverb: between(0.2, 0.35), drive: between(0.1, 0.25), sidechain: between(0.3, 0.5) },
+          tracks: {
+            kick: mk(pick([[0, 8], [0, 6, 8], [0, 8, 11]])), clap: mk([]), hat: mk([2, 6, 10, 14]), ohat: mk([]), perc: mk([]),
+            // p1 llamador, p2 tambor alegre, p3 tambora, p4 guache/maracas (se oyen cuando asignas muestras)
+            p1: mk([4, 12]), p2: mk(pickN([0, 3, 6, 8, 10, 11, 14], 5)), p3: mk([0, 7, 8, 15]),
+            p4: mk([0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15]),
+            bass: { notes: notesAt([0, 6, 8, 14], [[0, 6], [4, 2], [2, 1]]), wave: 'sine', cutoff: int(500, 900), res: between(1, 3), decay: between(0.18, 0.3), octave: -2 },
+            lead: { notes: notesAt(pickN([2, 4, 6, 10, 12, 14], 4), [[4, 3], [2, 2], [0, 2], [7, 1]]), wave: 'triangle', cutoff: int(2200, 3600), res: between(1, 3), decay: between(0.12, 0.22), octave: -1 }
+          }
+        };
+      }
+    },
+    champeta: {
+      label: 'Champeta',
+      make() {
+        return {
+          name: 'Champeta electrónica', bpm: int(98, 108), swing: int(0, 8), scale: pick(['pentamenor', 'dorica']),
+          fx: { delay: between(0.2, 0.35), reverb: between(0.15, 0.3), drive: between(0.2, 0.4), sidechain: between(0.35, 0.55) },
+          tracks: {
+            kick: mk([0, 4, 8, 12]), clap: mk([3, 6, 11, 14]), hat: rndHats(0.3, 0.55), ohat: mk([2, 10]), perc: mk([]),
+            p1: mk([4, 12]), p2: mk(pickN([1, 3, 6, 9, 11, 14], 4)), p3: mk([0, 8]),
+            p4: mk([0, 2, 4, 6, 8, 10, 12, 14]),
+            bass: { notes: notesAt([0, 3, 6, 8, 11, 14], [[0, 6], [3, 2], [4, 1]]), wave: 'sawtooth', cutoff: int(450, 800), res: between(2, 5), decay: between(0.12, 0.2), octave: -2 },
+            lead: { notes: notesAt(pickN([2, 5, 7, 10, 13, 15], 4), [[4, 3], [2, 2], [0, 1], [7, 1]]), wave: 'sawtooth', cutoff: int(1800, 3000), res: between(2, 4), decay: between(0.1, 0.16), octave: -1 }
+          }
+        };
+      }
+    },
     techno: {
       label: 'Techno',
       make() {
@@ -541,7 +592,7 @@
   }
 
   const sec = (name, bars, pattern, layers, flags) => Object.assign(
-    { name, bars, pattern, layers }, flags || {});
+    { name, bars, pattern, layers: layers.concat(PLANES.filter(p => !layers.includes(p))) }, flags || {});
 
   function sectionsFor(style) {
     const ALL = TRACKS.slice();
@@ -594,6 +645,8 @@
     ['trance', /trance|uplifting|épic|epic/],
     ['house', /house|disco|funk|deep/],
     ['electro', /electro|breakbeat|breaks|synthwave|retro|80s|ochenta/],
+    ['cumbia', /cumbia|gaita|tambora|llamador|tambor alegre|bullerengue|vallenat|colombia|caribe/],
+    ['champeta', /champeta|picó|pico\b|cartagena|palenque/],
     ['techno', /techno|tecno|industrial|hipn|minimal|oscur|dark|rave/]
   ];
   const PC = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11, do: 0, re: 2, mi: 4, fa: 5, sol: 7, la: 9, si: 11 };
@@ -694,7 +747,7 @@
   }
 
   Object.assign(MF, {
-    STEPS, ROWS, MAX_BARS, MAX_SECTIONS, LETTERS, NOTE_NAMES, SCALES, DRUMS, MELODIC, TRACKS, LABELS,
+    STEPS, ROWS, MAX_BARS, MAX_SECTIONS, LETTERS, NOTE_NAMES, SCALES, DRUMS, PLANES, MELODIC, TRACKS, LABELS,
     WAVES, WAVE_LABELS, STYLE_LIST, clamp, scaleSemis, midiOf, noteName, defaultState, blankPattern,
     isEmptyPattern, bind, serialize, sanitize, cloneState, songBars, songSeconds, toCompact,
     generate, randomStyleKey, localGenerate, localMix, mutate, clearSlot, copySlot, clone

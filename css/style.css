@@ -311,6 +311,28 @@ select {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
+/* ---------- biblioteca de sonidos ---------- */
+[hidden] { display: none !important; }
+.lib-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.lib-actions input[type="search"] {
+  flex: 1 1 220px; min-width: 0; padding: 8px 10px; background: #0f1113; color: var(--text);
+  border: 1px solid var(--line-2); border-radius: 8px;
+}
+.libpanel.drag { outline: 2px dashed var(--drum); outline-offset: -6px; }
+.lib-list { display: grid; gap: 4px; max-height: 340px; overflow: auto; margin-top: 8px; padding-right: 4px; }
+.lib-list:empty::after { content: "La biblioteca está vacía."; font-size: 12.5px; color: var(--muted); }
+.lrow {
+  display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto auto 28px; gap: 8px; align-items: center;
+  padding: 4px 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px;
+}
+.lrow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lrow .tag { font: 11px var(--mono); color: var(--bass); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lrow .sz { font: 11px var(--mono); color: var(--muted); }
+.lrow button { background: #0f1113; border: 1px solid var(--line-2); border-radius: 5px; color: var(--text); height: 24px; }
+.lrow select { max-width: 130px; padding: 2px 4px; font-size: 12px; }
+.lmore { justify-self: start; }
+@media (max-width: 640px) { .lrow { grid-template-columns: 30px minmax(0, 1fr) auto 28px; } .lrow .tag, .lrow .sz { display: none; } }
+
 /* ---------- audio importado ---------- */
 .ch .imp { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
 .ch .imp button {

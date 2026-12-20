@@ -52,6 +52,8 @@
     '- "riser": true pone un barrido ascendente en los 2 últimos compases de la sección. "fill": true añade un redoble de clap en el último compás. "crash": true marca la entrada de la sección con un platillo. Úsalos antes y en los drops.',
     '- El bajo deja espacio al bombo, el lead no compite con el bajo y el hi-hat abierto va a contratiempo. Un bajo ácido usa res alto (10-17), cutoff bajo (250-600) y notas en muchos pasos; un lead ambiental usa decay largo y reverb alto.',
     '',
+    'Percusión del usuario: si la canción actual trae "muestras", las pistas p1–p8 tocan muestras que el usuario cargó (el nombre indica qué son: llamador, tambor alegre, tambora, guache, maracas, gaita, bombo legüeño, congas…). Escribe en "patterns" las cadenas de esas pistas (x = golpe) y respeta el papel de cada instrumento: el llamador marca el pulso, el alegre improvisa, la tambora lleva el fondo, el guache o las maracas llenan en semicorcheas. No inventes pistas p sin muestra. Para ritmos colombianos (cumbia, champeta, bullerengue, currulao, porro) combina esas pistas con bombo, bajo y sintetizadores electrónicos.',
+    '',
     'Mezcla: bombo y bajo centrados; hi-hats y percusión repartidos en el panorama; recorta graves del lead y de los hats (eqLow negativo) para dejar sitio al bajo; no subas varias pistas a la vez a 1.0; los envíos de reverb son para clap, percusión y lead, no para bombo ni bajo.',
     '',
     'Si recibes la canción actual y la petición es un ajuste ("más oscuro", "quita el lead del drop", "alarga el outro", "más rápido"), modifica esa canción en vez de empezar de cero. Devuelve siempre la canción completa.'

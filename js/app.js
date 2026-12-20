@@ -47,6 +47,7 @@
     setStatus('Deshecho.', '');
   }
   function changed() {
+    paintLanes();
     paintMixer();
     if (player.engine) player.engine.applyState(state);
     saveSoon();
@@ -119,13 +120,14 @@
     mute.type = 'button';
     mute.title = 'Silenciar';
     mute.dataset.act = 'mute';
-    top.append(el('span', 'name', MF.LABELS[name]), mute);
+    const nameEl = el('span', 'name', MF.LABELS[name]);
+    top.append(nameEl, mute);
     const vol = el('input');
     vol.type = 'range'; vol.min = 0; vol.max = 1; vol.step = 0.01;
     vol.dataset.act = 'vol';
     vol.setAttribute('aria-label', 'Volumen de ' + MF.LABELS[name]);
     h.append(top, vol);
-    return { h, mute, vol };
+    return { h, mute, vol, nameEl };
   }
 
   function labeled(text, control) {
@@ -173,7 +175,7 @@
     });
     row.append(hd.h, steps);
     seq.append(row);
-    rows[name] = { el: row, vol: hd.vol, mute: hd.mute, btns };
+    rows[name] = { el: row, vol: hd.vol, mute: hd.mute, btns, nameEl: hd.nameEl };
   }
 
   function buildMelodic(name) {
@@ -276,9 +278,10 @@
       const bc = el('button', null, 'Clip'); bc.type = 'button'; bc.dataset.import = 'clip';
       bc.title = 'Colocar un audio largo en este canal';
       imp.append(bc);
-      ch.append(el('span', 'cn', MF.LABELS[n]), ms, fb, kn, imp);
+      const cn = el('span', 'cn', MF.LABELS[n]);
+      ch.append(cn, ms, fb, kn, imp);
       box.append(ch);
-      strips[n] = { el: ch, m, so, mi, inputs, bs, bc };
+      strips[n] = { el: ch, m, so, mi, inputs, bs, bc, cn };
     });
     const mc = el('div', 'ch master');
     const mf = el('input', 'fader');
@@ -335,6 +338,158 @@
     state.tracks[ch.dataset.track][k] = d[k];
     changed();
   });
+
+  /* ---------- pistas de percusión libres (Perc 1–8) ---------- */
+  const revealed = {};
+  const laneUsed = n => !!state.tracks[n].sample || !!revealed[n] || state.bank.some(p => p[n].some(Boolean));
+  const laneName = n => {
+    const smp = state.tracks[n].sample;
+    return smp ? smp.name.replace(/\.[^.]+$/, '').slice(0, 22) : MF.LABELS[n];
+  };
+  function paintLanes() {
+    MF.PLANES.forEach(n => {
+      const u = laneUsed(n), nm = laneName(n);
+      if (rows[n]) { rows[n].el.hidden = !u; rows[n].nameEl.textContent = nm; rows[n].nameEl.title = nm; }
+      if (strips[n]) { strips[n].el.hidden = !u; strips[n].cn.textContent = nm; strips[n].cn.title = nm; }
+    });
+    const lane = $('#btn-lane');
+    if (lane) lane.hidden = MF.PLANES.every(laneUsed);
+  }
+  $('#btn-lane').addEventListener('click', () => {
+    const next = MF.PLANES.find(n => !laneUsed(n));
+    if (next) { revealed[next] = true; paintLanes(); paintEditor(); }
+  });
+
+  /* ---------- biblioteca de sonidos ---------- */
+  const LIB = { limit: 80 };
+  const fmtSize = b => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+  const ASSIGN = MF.DRUMS.slice(0, 5).concat(MF.PLANES);
+
+  function renderLib() {
+    const all = MF.lib.list();
+    const cats = {};
+    all.forEach(m => { cats[m.category] = (cats[m.category] || 0) + 1; });
+    const sel = $('#lib-cat'), keep = sel.value;
+    sel.textContent = '';
+    const o0 = el('option', null, 'Todas las carpetas (' + all.length + ')'); o0.value = ''; sel.append(o0);
+    Object.keys(cats).sort((a, b) => a.localeCompare(b)).forEach(c => {
+      const o = el('option', null, c + ' (' + cats[c] + ')'); o.value = c; sel.append(o);
+    });
+    sel.value = cats[keep] ? keep : '';
+
+    const q = $('#lib-search').value.trim().toLowerCase();
+    const cat = sel.value;
+    const found = all.filter(m => (!cat || m.category === cat) && (!q || (m.path + ' ' + m.name).toLowerCase().includes(q)))
+      .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+    const bytes = all.reduce((a, m) => a + m.size, 0);
+    $('#lib-info').textContent = all.length
+      ? all.length + ' sonidos · ' + fmtSize(bytes) + (MF.lib.isPersistent() ? '' : ' · solo en esta sesión')
+      : 'vacía';
+    const box = $('#lib-list');
+    box.textContent = '';
+    found.slice(0, LIB.limit).forEach(m => {
+      const row = el('div', 'lrow');
+      row.dataset.id = m.id;
+      const play = el('button', null, '▶'); play.type = 'button'; play.dataset.a = 'play'; play.title = 'Escuchar';
+      const nm = el('span', 'nm', m.name); nm.title = m.path;
+      const asg = el('select'); asg.dataset.a = 'assign'; asg.setAttribute('aria-label', 'Asignar ' + m.name + ' a una pista');
+      const o = el('option', null, '→ pista…'); o.value = ''; asg.append(o);
+      ASSIGN.forEach(n => { const op = el('option', null, MF.LABELS[n]); op.value = n; asg.append(op); });
+      const del = el('button', null, '✕'); del.type = 'button'; del.dataset.a = 'del'; del.title = 'Quitar de la biblioteca';
+      row.append(play, nm, el('span', 'tag', m.category), el('span', 'sz', fmtSize(m.size)), asg, del);
+      box.append(row);
+    });
+    if (found.length > LIB.limit) {
+      const more = el('button', 'btn lmore', 'Mostrar más (' + (found.length - LIB.limit) + ' restantes)');
+      more.type = 'button'; more.dataset.a = 'more';
+      box.append(more);
+    } else if (all.length && !found.length) {
+      box.append(el('span', 'hint', 'Ningún sonido coincide con la búsqueda.'));
+    }
+  }
+
+  async function importItems(items) {
+    if (!items.length) return;
+    const info = $('#lib-info');
+    try {
+      const r = await MF.lib.add(items, (i, n) => { info.textContent = 'Importando ' + i + ' de ' + n + '…'; });
+      renderLib();
+      let msg = r.added + ' sonidos añadidos a la biblioteca';
+      if (r.skipped) msg += ', ' + r.skipped + ' ya estaban';
+      if (r.ignored) msg += ', ' + r.ignored + ' archivos ignorados (no son audio)';
+      if (r.failed) msg += ', ' + r.failed + ' fallaron (¿sin espacio?)';
+      setStatus(msg + '.', r.failed ? 'error' : 'ok');
+    } catch (err) {
+      renderLib();
+      setStatus('No se pudo importar: ' + err.message, 'error');
+    }
+  }
+  const pathOf = f => f.webkitRelativePath || f.name;
+  $('#lib-folder').addEventListener('click', () => $('#lib-in-folder').click());
+  $('#lib-files').addEventListener('click', () => $('#lib-in-files').click());
+  ['#lib-in-folder', '#lib-in-files'].forEach(id => $(id).addEventListener('change', e => {
+    const items = Array.from(e.target.files).map(f => ({ file: f, path: pathOf(f) }));
+    e.target.value = '';
+    importItems(items);
+  }));
+  const libPanel = $('#libpanel');
+  ['dragenter', 'dragover'].forEach(t => libPanel.addEventListener(t, e => { e.preventDefault(); libPanel.classList.add('drag'); }));
+  libPanel.addEventListener('dragleave', e => { if (!libPanel.contains(e.relatedTarget)) libPanel.classList.remove('drag'); });
+  libPanel.addEventListener('drop', async e => {
+    e.preventDefault();
+    libPanel.classList.remove('drag');
+    importItems(await MF.lib.fromDrop(e.dataTransfer));
+  });
+  $('#lib-search').addEventListener('input', () => { LIB.limit = 80; renderLib(); });
+  $('#lib-cat').addEventListener('change', () => { LIB.limit = 80; renderLib(); });
+  $('#lib-clear').addEventListener('click', async () => {
+    if (!MF.lib.list().length) return;
+    if (!confirm('¿Vaciar toda la biblioteca de sonidos de este navegador? Los proyectos conservan los nombres, pero habrá que volver a importar los archivos.')) return;
+    await MF.lib.clear();
+    renderLib();
+    setStatus('Biblioteca vaciada.', '');
+  });
+
+  $('#lib-list').addEventListener('click', async e => {
+    const b = e.target.closest('[data-a]'), row = e.target.closest('.lrow');
+    if (!b) return;
+    if (b.dataset.a === 'more') { LIB.limit += 80; renderLib(); return; }
+    if (!row) return;
+    const id = row.dataset.id;
+    try {
+      if (b.dataset.a === 'play') await MF.lib.audition(id);
+      else if (b.dataset.a === 'del') { await MF.lib.remove(id); renderLib(); }
+    } catch (err) { setStatus(err.message, 'error'); }
+  });
+  $('#lib-list').addEventListener('change', async e => {
+    const sel = e.target.closest('select[data-a="assign"]'), row = e.target.closest('.lrow');
+    if (!sel || !row || !sel.value) return;
+    const lane = sel.value, id = row.dataset.id;
+    sel.value = '';
+    try {
+      const buf = await MF.lib.getBuffer(id);
+      const m = MF.lib.get(id);
+      remember();
+      MF.audio.sample[lane] = buf;
+      state.tracks[lane].sample = { name: m.name, lib: id };
+      if (MF.PLANES.includes(lane)) revealed[lane] = true;
+      paintAudio();
+      changed();
+      MF.lib.audition(id).catch(() => {});
+      setStatus(m.name + ' asignado a ' + MF.LABELS[lane] + '. Pinta golpes en esa pista del secuenciador.', 'ok');
+    } catch (err) { setStatus(err.message, 'error'); }
+  });
+
+  /* Tras cargar un proyecto o recargar la página: vuelve a decodificar las muestras de la biblioteca. */
+  async function restoreLib() {
+    let any = false;
+    for (const n of MF.TRACKS) {
+      const smp = state.tracks[n].sample;
+      if (!smp || !smp.lib || MF.audio.sample[n] || !MF.lib.get(smp.lib)) continue;
+      try { MF.audio.sample[n] = await MF.lib.getBuffer(smp.lib); any = true; } catch (e) { /* queda marcada como faltante */ }
+    }
+    if (any) paintAudio();
+  }
 
   /* ---------- audio importado ---------- */
   let audioTarget = null;
@@ -548,7 +703,11 @@
         box.append(b);
       });
     }
-    Array.from(box.children).forEach(b => b.setAttribute('aria-pressed', sec.layers[b.dataset.layer] !== false ? 'true' : 'false'));
+    Array.from(box.children).forEach(b => {
+      b.setAttribute('aria-pressed', sec.layers[b.dataset.layer] !== false ? 'true' : 'false');
+      b.hidden = MF.PLANES.includes(b.dataset.layer) && !laneUsed(b.dataset.layer);
+      if (MF.PLANES.includes(b.dataset.layer)) b.textContent = laneName(b.dataset.layer);
+    });
   }
 
   function secEdit(fn) {
@@ -708,6 +867,7 @@
     paintMasks();
     paintAudio();
     changed();
+    restoreLib();
   }
 
   /* ---------- edición de pasos (clic y arrastre) ---------- */
@@ -824,6 +984,11 @@
   // Los estilos rápidos crean música: con "Solo la mezcla" generan una canción completa.
   function styleKind() { const k = currentKind(); return k === 'mix' ? 'song' : k; }
 
+  function colombiaHint(key) {
+    return key === 'cumbia' || key === 'champeta'
+      ? ' Asigna muestras de tu biblioteca a Perc 1–4 (llamador, tambor alegre, tambora, guache) para oír la percusión.' : '';
+  }
+
   function buildChips() {
     MF.STYLE_LIST.forEach(st => {
       const b = el('button', 'chip', st.label);
@@ -833,7 +998,7 @@
         replaceState(MF.generate(st.key, state, kind));
         selSec = 0;
         paintSong();
-        setStatus((kind === 'song' ? 'Canción de ' : 'Patrón de ') + st.label + ' generado localmente.', '');
+        setStatus((kind === 'song' ? 'Canción de ' : 'Patrón de ') + st.label + ' generado localmente.' + colombiaHint(st.key), '');
       });
       $('#chips').append(b);
     });
@@ -900,7 +1065,8 @@
       replaceState(local.state);
       selSec = 0;
       paintSong();
-      setStatus('Generador local (sin API key): interpreté "' + local.style + '". Conecta una clave para que Claude componga a medida.', 'ok');
+      setStatus('Generador local (sin API key): interpreté "' + local.style + '". Conecta una clave para que Claude componga a medida.' +
+        colombiaHint(local.style.toLowerCase()), 'ok');
     } finally {
       btn.disabled = false;
     }
@@ -1013,6 +1179,7 @@
   build();
   buildMixer();
   buildSlots();
+  MF.lib.init().then(() => { renderLib(); restoreLib(); });
   buildChips();
   $('#api-model').value = MF.ai.getModel();
   refreshKeyState();
