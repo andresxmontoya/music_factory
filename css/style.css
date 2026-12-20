@@ -438,3 +438,8 @@ select {
 .tplbox { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
 .tplbox h4 { margin: 0; font-size: 13px; font-weight: 600; }
 .tplbox .hint { flex: 1 1 100%; margin: 2px 0 0; }
+
+/* ritmo y género */
+.rhgen { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+.rhgen select { min-width: 190px; max-width: 100%; }
+.rhgen .hint { flex: 1 1 100%; margin: 0; }

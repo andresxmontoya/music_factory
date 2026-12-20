@@ -1302,7 +1302,7 @@
 
   async function onGenerate() {
     const text = $('#prompt').value.trim();
-    if (!text) { setStatus('Escribe qué música quieres, o elige un estilo rápido.', 'error'); return; }
+    if (!text) { setStatus('Escribe qué música quieres, o elige un ritmo y un género y pulsa "Generar con este ritmo".', 'error'); return; }
     const btn = $('#btn-generate');
     const kind = currentKind();
     btn.disabled = true;
@@ -1497,12 +1497,11 @@
   buildMixer();
   buildSlots();
   MF.lib.init().then(() => { renderLib(); restoreLib(); });
-  buildChips();
   $('#api-model').value = MF.ai.getModel();
   refreshKeyState();
   sync();
   flatLine();
-  setStatus('Escribe una idea y pulsa Generar, o elige un estilo. Después, Espacio para reproducir.', '');
+  setStatus('Escribe una idea y pulsa Generar, o elige un ritmo y un género y pulsa "Generar con este ritmo". Después, Espacio para reproducir.', '');
 
-  MF.app = { state, player, replaceState, sync, paintSong, paintAudio, renderLib, remember, changed, setStatus };
+  MF.app = { state, player, replaceState, sync, paintSong, paintAudio, renderLib, styleKind, afterGenerate() { selSec = 0; paintSong(); }, remember, changed, setStatus };
 })(window.MF);

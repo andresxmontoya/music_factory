@@ -38,7 +38,16 @@
         <label><input type="radio" name="kind" value="pattern"> Solo un patrón</label>
         <label><input type="radio" name="kind" value="mix"> Solo la mezcla</label>
       </div>
-      <div class="chips" id="chips" role="group" aria-label="Estilos rápidos"></div>
+      <div class="rhgen" id="rhgen">
+        <label class="ctl inline">Ritmo
+          <select id="rg-rhythm" aria-label="Ritmo"></select>
+        </label>
+        <label class="ctl inline">Género
+          <select id="rg-genre" aria-label="Género"></select>
+        </label>
+        <button id="rg-go" class="btn primary" type="button">Generar con este ritmo</button>
+        <p id="rg-note" class="hint"></p>
+      </div>
     </div>
     <p id="ai-status" class="status" role="status"></p>
     <details id="ai-settings">
@@ -137,7 +146,7 @@
       </div>
     </div>
     <p id="song-empty" class="hint" hidden>
-      Aún no hay canción. Pídele una a la IA con "Canción completa", elige un estilo rápido o añade secciones a mano.
+      Aún no hay canción. Pídele una a la IA con "Canción completa", elige un ritmo y un género, o añade secciones a mano.
     </p>
   </section>
 

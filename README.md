@@ -59,3 +59,12 @@ js/app.js         interfaz
 
 - Las secciones aplican máscaras de pistas sobre el patrón que eligen, así que con cuatro patrones se arma una canción larga.
 - Los stems se renderizan sin compresión de master, para que se sumen sin saturar en el DAW.
+
+## Generar por ritmo y género
+
+Los estilos rápidos (chips) se reemplazaron por un selector **Ritmo → Género** en el panel de IA.
+El ritmo sale de la lista base (5 regiones, 56 ritmos, más Champeta en Colombia); el género es
+*Tradicional* (solo percusión del ritmo) o un género electrónico (Techno, House, Trance, Acid, Electro,
+Drum & Bass, Ambient) que aporta bombo, bajo, lead y la estructura de la canción, con la percusión del ritmo
+en Perc 1–8. Respeta «Canción completa / Solo un patrón». Los ritmos sin esbozo aparecen como «pendiente»:
+con API key Claude los compone; sin ella se pide importar audios. Si el kit CC0 está descargado se asigna solo.

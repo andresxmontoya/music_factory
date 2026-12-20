@@ -722,6 +722,13 @@
     const patch = STYLES[key].make();
     return kind === 'song' ? songFromPatch(key, patch, base) : sanitize(patch, base);
   }
+  /* Como generate, pero deja que `mutate(patch)` cambie el patrón del estilo antes de construir la canción. */
+  function generateWith(styleKey, mutate, base, kind) {
+    const key = STYLES[styleKey] ? styleKey : 'techno';
+    const patch = STYLES[key].make();
+    if (mutate) mutate(patch);
+    return kind === 'song' ? songFromPatch(key, patch, base) : sanitize(patch, base);
+  }
   function randomStyleKey() { return pick(Object.keys(STYLES)); }
 
   /* ---------- "IA" local: interpreta palabras clave sin necesitar API ---------- */
@@ -835,7 +842,7 @@
 
   Object.assign(MF, {
     STEPS, ROWS, MAX_BARS, MAX_SECTIONS, LETTERS, NOTE_NAMES, SCALES, DRUMS, PLANES, MELODIC, TRACKS, LABELS,
-    WAVES, WAVE_LABELS, VOICES, VOICE_LABELS, STYLE_LIST, clamp, scaleSemis, midiOf, noteName, defaultState, blankPattern,
+    WAVES, WAVE_LABELS, VOICES, VOICE_LABELS, STYLE_LIST, generateWith, clamp, scaleSemis, midiOf, noteName, defaultState, blankPattern,
     isEmptyPattern, cleanRoll, clipRegions, setClipRegions, rollFromGrid, bind, serialize, sanitize, cloneState, songBars, songSeconds, toCompact,
     generate, randomStyleKey, localGenerate, localMix, mutate, clearSlot, copySlot, clone
   });
