@@ -65,6 +65,7 @@
       if (lastStep >= 0) (cols[lastStep] || []).forEach(n => n.classList.remove('now'));
       (cols[step] || []).forEach(n => n.classList.add('now'));
       lastStep = step;
+      if (MF.roll) MF.roll.playhead(step);
       if (sec >= 0) {
         if (sec !== liveSec) followSection(sec);
         const b = timelineBlocks[sec];
@@ -74,6 +75,7 @@
     onStart() { setPlayButton(true); drawScope(); drawMeters(); },
     onStop() {
       if (lastStep >= 0) (cols[lastStep] || []).forEach(n => n.classList.remove('now'));
+      if (MF.roll) MF.roll.playhead(-1);
       lastStep = -1;
       liveSec = -1;
       timelineBlocks.forEach(b => { b.el.classList.remove('live'); b.prog.style.width = '0'; });
@@ -1443,5 +1445,5 @@
   flatLine();
   setStatus('Escribe una idea y pulsa Generar, o elige un estilo. Después, Espacio para reproducir.', '');
 
-  MF.app = { state, player, replaceState, sync, paintSong };
+  MF.app = { state, player, replaceState, sync, paintSong, remember, changed, setStatus };
 })(window.MF);

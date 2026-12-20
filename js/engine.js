@@ -218,6 +218,11 @@
       if (pat.perc[step] && on('perc') && aud('perc')) { if (smp('perc')) this.hit('perc', T['perc'].sample, t, 0.8); else this.perc(t, 0.8, step); }
       MELODIC.forEach(n => {
         if (!on(n) || !aud(n)) return;
+        const rl = pat.roll && pat.roll[n];
+        if (rl && rl.length) { // piano roll libre: notas con su propio tono, duración y velocidad
+          rl.forEach(x => { if (x.s === step) this[n](t, x.m, x.l * stepDur, T[n], 0.9 * x.v); });
+          return;
+        }
         const d = pat[n][step];
         if (d == null) return;
         let len = 1;

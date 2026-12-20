@@ -72,6 +72,7 @@
     if (state && state.tracks[n].clip && MF.audio.clip[n]) return true;
     return pl.some(b => {
       if (b.mask && b.mask[n] === false) return false;
+      if (b.pat.roll && b.pat.roll[n] && b.pat.roll[n].length) return true;
       return b.pat[n].some(v => v !== 0 && v !== null);
     });
   }
@@ -148,6 +149,15 @@
       const ev = [{ tick: 0, bytes: meta(0x03, text(MF.LABELS[n])) }];
       pl.forEach((b, bi) => {
         if (b.mask && b.mask[n] === false) return;
+        const rl = !isDrum && b.pat.roll && b.pat.roll[n];
+        if (rl && rl.length) { // piano roll libre
+          rl.forEach(q => {
+            const tick = (bi * MF.STEPS + q.s) * STEP_TICKS, len = Math.max(STEP_TICKS / 2, Math.round(q.l * STEP_TICKS * 0.9));
+            ev.push({ tick, bytes: [0x90 | ch, q.m, Math.max(1, Math.round(q.v * 127))], order: 1 });
+            ev.push({ tick: tick + len, bytes: [0x80 | ch, q.m, 0], order: 0 });
+          });
+          return;
+        }
         for (let st = 0; st < MF.STEPS; st++) {
           const v = b.pat[n][st];
           if (v === 0 || v === null) continue;

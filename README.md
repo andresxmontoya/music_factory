@@ -17,6 +17,7 @@ Pides una canción, la IA compone los patrones y la estructura, tú la retocas y
 - **Librería base por región y ritmo**: si tus carpetas siguen la estructura REGIÓN / ritmo / audios (Ritmos Venezuela, Colombia, africanos, Costa Rica y Cuba, con sus 56 ritmos), la biblioteca filtra por región y ritmo, muestra qué ritmos ya tienen audios y cuáles faltan, y **Montar kit del ritmo** pone un sonido de cada instrumento en Perc 1–8. Los audios largos (loops) se colocan como clip desde "→ pista… / Como clip largo en…". La app no incluye audios: los importas tú.
 - **Motor de muestras**: cada pista de percusión con sonido propio admite hasta 4 variantes (round-robin o por velocidad), afinación en semitonos, ataque y caída, humanización determinista, invertir y grupos de corte (A–D, p. ej. hat cerrado corta al abierto). "Montar kit del ritmo" usa los archivos numerados del mismo instrumento como variantes.
 - **Clips de audio con time-stretch**: con un BPM original, el clip se ajusta al tempo del proyecto sin cambiar el tono (entre 0.5x y 2x; fuera de ese rango, o desactivando "Mantener tono", se ajusta por velocidad). "Detectar BPM" lo estima del propio audio. "Cortar en pads" separa los golpes del loop en Perc 1–8 y escribe su ritmo del primer compás; si el audio viene de la biblioteca, los cortes se restauran al recargar.
+- **Piano roll libre** (bajo y lead): notas con tono, duración y velocidad por patrón, acordes y arrastre con el ratón. Si una pista tiene notas libres en un patrón, suenan en lugar de la rejilla de grados; "Pasar la rejilla al piano roll" convierte la melodía existente. Se guarda en el proyecto, la IA lo recibe y puede escribirlo (`roll`), y se exporta a MIDI.
 - **Estilos colombianos**: Cumbia y Champeta crean la base electrónica y dejan los patrones de llamador, tambor alegre, tambora y guache en Perc 1–4, listos para tus muestras. Son puntos de partida inspirados en esos ritmos, editables. Con API key, Claude lee los nombres de tus muestras y compone con ellas.
 - **Exportar**: mezcla en WAV, stems en ZIP (mezcla + una pista por instrumento + efectos, alineados) y MIDI (una pista por instrumento, batería en el canal 10).
 - Guardar y cargar proyectos (JSON), deshacer, y guardado automático en el navegador.
@@ -40,6 +41,7 @@ index.html        interfaz
 css/style.css     estilos
 js/music.js       modelo de datos, escalas, generadores por estilo
 js/dsp.js         time-stretch (WSOLA), detección de BPM y corte por transitorios
+  js/roll.js        piano roll libre
   js/engine.js      motor de audio (Web Audio), secuenciador, render sin conexión
 js/export.js      stems en ZIP y MIDI
 js/library.js     biblioteca de sonidos (IndexedDB)

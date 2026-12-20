@@ -398,3 +398,12 @@ select {
 .arow .an.alt{color:var(--text,#ddd)}
 .arow select{background:var(--panel2,#1c2030);color:inherit;border:1px solid #333a50;border-radius:6px;padding:3px 6px}
 .arow input[type=number]{width:74px}
+
+/* piano roll */
+.rollpanel .roll-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.roll-wrap { overflow: auto; max-height: 340px; border: 1px solid var(--line); border-radius: 8px; background: #101214; }
+.roll-inner { position: relative; width: max-content; }
+.roll-inner canvas { display: block; touch-action: none; outline: none; cursor: crosshair; }
+.roll-inner canvas:focus-visible { outline: 2px solid var(--drum); outline-offset: -2px; }
+.roll-head { position: absolute; top: 0; bottom: 0; display: none; background: rgba(255, 255, 255, .08); border-left: 1px solid rgba(255, 255, 255, .4); pointer-events: none; }
+.roll-vel { display: block; position: sticky; bottom: 0; border-top: 1px solid var(--line-2); touch-action: none; }

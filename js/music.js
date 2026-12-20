@@ -85,15 +85,43 @@
     const p = {};
     DRUMS.forEach(n => { p[n] = blankDrum(); });
     MELODIC.forEach(n => { p[n] = blankNotes(); });
+    p.roll = { bass: [], lead: [] }; // piano roll libre: si una pista tiene notas aquí, suenan en lugar de la rejilla
     return p;
   }
   function clonePattern(p) {
     const o = {};
     TRACKS.forEach(n => { o[n] = p[n].slice(); });
+    o.roll = {};
+    MELODIC.forEach(n => { o.roll[n] = ((p.roll && p.roll[n]) || []).map(x => ({ s: x.s, l: x.l, m: x.m, v: x.v })); });
     return o;
   }
   function isEmptyPattern(p) {
-    return DRUMS.every(n => !p[n].some(Boolean)) && MELODIC.every(n => p[n].every(v => v == null));
+    return DRUMS.every(n => !p[n].some(Boolean)) && MELODIC.every(n => p[n].every(v => v == null) && !((p.roll && p.roll[n]) || []).length);
+  }
+  /* Notas libres: [paso 0-15, duración en pasos, nota MIDI, velocidad 0-1] o {s,l,m,v}. */
+  function cleanRoll(v) {
+    if (!Array.isArray(v)) return [];
+    const out = [];
+    for (const x of v.slice(0, 128)) {
+      const a = Array.isArray(x) ? { s: x[0], l: x[1], m: x[2], v: x[3] } : x;
+      if (!a || typeof a !== 'object') continue;
+      const st = Math.round(Number(a.s)), l = Math.round(Number(a.l)), m = Math.round(Number(a.m));
+      if (!Number.isFinite(st) || !Number.isFinite(m) || st < 0 || st >= STEPS) continue;
+      out.push({ s: st, l: clamp(Number.isFinite(l) ? l : 1, 1, 32), m: clamp(m, 0, 127), v: Math.round(numIn(a.v, 0.05, 1, 0.9) * 100) / 100 });
+    }
+    return out.sort((a, b) => a.s - b.s || a.m - b.m);
+  }
+  /* La melodía de la rejilla (grados de la escala) convertida a notas libres. */
+  function rollFromGrid(state, pat, n) {
+    const out = [];
+    for (let st = 0; st < STEPS; st++) {
+      const d = pat[n][st];
+      if (d == null) continue;
+      let l = 1;
+      while (st + l < STEPS && pat[n][st + l] == null) l++;
+      out.push({ s: st, l, m: clamp(midiOf(state, state.tracks[n], d), 0, 127), v: 0.9 });
+    }
+    return out;
   }
 
   /* "x...x..." / [1,0,..] -> 16 pasos 0/1 */
@@ -138,6 +166,9 @@
       if (v && typeof v === 'object' && !Array.isArray(v)) v = v.notes;
       if (v !== undefined) out[n] = toNotes(v);
     });
+    // una melodía nueva en rejilla reemplaza al piano roll anterior de esa pista; un roll explícito manda sobre la rejilla
+    MELODIC.forEach(n => { if (src[n] !== undefined) out.roll[n] = []; });
+    if (src.roll && typeof src.roll === 'object') MELODIC.forEach(n => { if (src.roll[n] !== undefined) out.roll[n] = cleanRoll(src.roll[n]); });
     return out;
   }
 
@@ -360,6 +391,9 @@
         bass: nstr(p.bass), lead: nstr(p.lead)
       };
       lanes.forEach(n => { o[n] = str(p[n]); });
+      const roll = {};
+      MELODIC.forEach(n => { if (p.roll && p.roll[n].length) roll[n] = p.roll[n].map(x => [x.s, x.l, x.m, x.v]); });
+      if (Object.keys(roll).length) o.roll = roll;
       return o;
     };
     const syn = tr => ({
@@ -766,7 +800,7 @@
   Object.assign(MF, {
     STEPS, ROWS, MAX_BARS, MAX_SECTIONS, LETTERS, NOTE_NAMES, SCALES, DRUMS, PLANES, MELODIC, TRACKS, LABELS,
     WAVES, WAVE_LABELS, STYLE_LIST, clamp, scaleSemis, midiOf, noteName, defaultState, blankPattern,
-    isEmptyPattern, bind, serialize, sanitize, cloneState, songBars, songSeconds, toCompact,
+    isEmptyPattern, cleanRoll, rollFromGrid, bind, serialize, sanitize, cloneState, songBars, songSeconds, toCompact,
     generate, randomStyleKey, localGenerate, localMix, mutate, clearSlot, copySlot, clone
   });
 })(window.MF = window.MF || {});
