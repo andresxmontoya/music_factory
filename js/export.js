@@ -61,7 +61,8 @@
   };
 
   /* ¿suena esta pista en algún momento del plan? */
-  function hasHits(pl, n) {
+  function hasHits(pl, n, state) {
+    if (state && state.tracks[n].clip && MF.audio.clip[n]) return true;
     return pl.some(b => {
       if (b.mask && b.mask[n] === false) return false;
       return b.pat[n].some(v => v !== 0 && v !== null);
@@ -74,7 +75,7 @@
     const state = MF.cloneState(live); // el solo no debe dejar pistas en silencio en los stems
     MF.TRACKS.forEach(n => { state.tracks[n].solo = false; });
     const pl = MF.plan(state, bars);
-    const names = MF.TRACKS.filter(n => !state.tracks[n].mute && hasHits(pl, n));
+    const names = MF.TRACKS.filter(n => !state.tracks[n].mute && hasHits(pl, n, state));
     if (pl.some(b => b.sec && (b.sec.crash || b.sec.riser || b.sec.fill))) names.push('fx');
 
     const files = [];

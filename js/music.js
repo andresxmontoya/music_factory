@@ -162,7 +162,7 @@
   }
   /* Canal de mezcla por defecto: volumen, mute, solo, pan, EQ de 3 bandas (dB) y envíos a delay/reverb. */
   function strip(o) {
-    return Object.assign({ vol: 0.7, mute: false, solo: false, pan: 0, eqLow: 0, eqMid: 0, eqHigh: 0, sendD: 0, sendV: 0 }, o);
+    return Object.assign({ vol: 0.7, mute: false, solo: false, pan: 0, eqLow: 0, eqMid: 0, eqHigh: 0, sendD: 0, sendV: 0, sample: null, clip: null }, o);
   }
 
   /* tracks[n].steps / .notes apuntan al patrón que se edita (misma referencia). */
@@ -184,6 +184,20 @@
     if (typeof v === 'string' && /^[A-Da-d]$/.test(v.trim())) return v.trim().toUpperCase().charCodeAt(0) - 65;
     if (typeof v === 'number' && Number.isFinite(v)) return clamp(Math.round(v), 0, LETTERS.length - 1);
     return 0;
+  }
+  /* Audio importado: aquí solo van los metadatos; el audio decodificado vive en MF.audio (memoria). */
+  function cleanSample(v) {
+    return v && typeof v === 'object' && typeof v.name === 'string' ? { name: v.name.slice(0, 60) } : null;
+  }
+  function cleanClip(v) {
+    if (!v || typeof v !== 'object' || typeof v.name !== 'string') return null;
+    const bpm = Number(v.bpm);
+    return {
+      name: v.name.slice(0, 60),
+      start: Math.round(numIn(v.start, 1, MAX_BARS, 1)),   // compás de inicio (1 = el primero)
+      bars: Math.round(numIn(v.bars, 1, MAX_BARS, 8)),
+      bpm: Number.isFinite(bpm) && bpm >= 40 && bpm <= 300 ? Math.round(bpm * 10) / 10 : 0 // 0 = sin ajuste de tempo
+    };
   }
   function cleanSection(x, i) {
     const layers = {};
@@ -237,6 +251,8 @@
         dst.vol = numIn(t.vol, 0, 1, dst.vol);
         if (typeof t.mute === 'boolean') dst.mute = t.mute;
       }
+      if (isObj && 'sample' in t) dst.sample = DRUMS.includes(n) ? cleanSample(t.sample) : null;
+      if (isObj && 'clip' in t) dst.clip = cleanClip(t.clip);
       const mx = (patch.mixer && typeof patch.mixer[n] === 'object' && patch.mixer[n]) || (isObj ? t : null);
       if (mx) {
         if (mx !== t) dst.vol = numIn(mx.vol, 0, 1, dst.vol);

@@ -4,6 +4,17 @@
   'use strict';
 
   const { TRACKS, DRUMS, MELODIC } = MF;
+  /* Audio importado (en memoria): one-shots que sustituyen la voz de una pista y clips largos. */
+  const audio = { sample: {}, clip: {}, ctx: null };
+  async function decodeAudio(file) {
+    if (file.size > 40 * 1024 * 1024) throw new Error('El archivo pesa más de 40 MB.');
+    if (!audio.ctx) { const AC = window.AudioContext || window.webkitAudioContext; audio.ctx = new AC(); }
+    let buf;
+    try { buf = await audio.ctx.decodeAudioData(await file.arrayBuffer()); }
+    catch (e) { throw new Error('No pude decodificar "' + file.name + '". Prueba con MP3, WAV, OGG o M4A.'); }
+    if (buf.duration > 600) throw new Error('El audio dura más de 10 minutos.');
+    return buf;
+  }
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
   // Ajuste de nivel por pista para que los volúmenes por defecto queden equilibrados.
   const TRIM = { kick: 1, clap: 0.85, hat: 0.55, ohat: 0.5, perc: 0.6, bass: 0.9, lead: 0.5 };
@@ -175,14 +186,18 @@
       const on = n => !T[n].mute && (!mask || mask[n] !== false);
       const aud = n => !this.only || this.only === n;
 
+      const smp = n => (T[n].sample && audio.sample[n]) || null;
       if (pat.kick[step] && on('kick')) {
-        if (aud('kick')) this.kick(t, 1);
+        if (aud('kick')) { if (smp('kick')) this.hit('kick', smp('kick'), t, 1); else this.kick(t, 1); }
         this.duck(t, this.sc); // el sidechain actúa aunque se renderice otra pista
       }
-      if (pat.clap[step] && on('clap') && aud('clap')) this.clap(t, 0.9);
-      if (pat.hat[step] && on('hat') && aud('hat')) this.hat(t, step % 4 === 2 ? 0.9 : (step % 2 ? 0.45 : 0.65));
-      if (pat.ohat[step] && on('ohat') && aud('ohat')) this.ohat(t, 0.8);
-      if (pat.perc[step] && on('perc') && aud('perc')) this.perc(t, 0.8, step);
+      if (pat.clap[step] && on('clap') && aud('clap')) { if (smp('clap')) this.hit('clap', smp('clap'), t, 0.9); else this.clap(t, 0.9); }
+      if (pat.hat[step] && on('hat') && aud('hat')) {
+        const v = step % 4 === 2 ? 0.9 : (step % 2 ? 0.45 : 0.65);
+        if (smp('hat')) this.hit('hat', smp('hat'), t, v); else this.hat(t, v);
+      }
+      if (pat.ohat[step] && on('ohat') && aud('ohat')) { if (smp('ohat')) this.hit('ohat', smp('ohat'), t, 0.8); else this.ohat(t, 0.8); }
+      if (pat.perc[step] && on('perc') && aud('perc')) { if (smp('perc')) this.hit('perc', smp('perc'), t, 0.8); else this.perc(t, 0.8, step); }
       MELODIC.forEach(n => {
         if (!on(n) || !aud(n)) return;
         const d = pat[n][step];
@@ -190,6 +205,38 @@
         let len = 1;
         while (len < 16 && pat[n][(step + len) % 16] == null) len++;
         this[n](t, MF.midiOf(s, T[n], d), len * stepDur, T[n], 0.9);
+      });
+    }
+
+    /* Sample importado en lugar de la voz sintética. */
+    hit(n, buf, t, v) {
+      const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+      src.buffer = buf;
+      g.gain.value = v;
+      src.connect(g).connect(this.tg[n]);
+      src.start(t);
+    }
+
+    /* Clips de audio largos: arrancan en su compás de inicio (abs = compás absoluto desde 0). */
+    clips(s, abs, t, stepDur) {
+      MF.TRACKS.forEach(n => {
+        const c = s.tracks[n].clip, buf = audio.clip[n];
+        if (!c || !buf || (this.only && this.only !== n)) return;
+        const at = c.start - 1;
+        const go = s.mode === 'song' && s.song.sections.length
+          ? abs === at
+          : abs >= at && (abs - at) % c.bars === 0; // en bucle, el clip se repite cada `bars` compases
+        if (!go) return;
+        const dur = c.bars * MF.STEPS * stepDur;
+        const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+        src.buffer = buf;
+        src.playbackRate.value = c.bpm > 0 ? s.bpm / c.bpm : 1; // ajuste de tempo por velocidad (cambia el tono)
+        g.gain.setValueAtTime(0.9, t);
+        g.gain.setValueAtTime(0.9, Math.max(t, t + dur - 0.03));
+        g.gain.linearRampToValueAtTime(0, t + dur);
+        src.connect(g).connect(this.tg[n]);
+        src.start(t);
+        src.stop(t + dur + 0.01);
       });
     }
 
@@ -380,6 +427,10 @@
       this.step = 0;
       this.bar = 0;
       this.sec = (opts && opts.sec) || 0;
+      this.abs = 0;
+      if (this.state.mode === 'song') {
+        for (let i = 0; i < this.sec && i < this.state.song.sections.length; i++) this.abs += this.state.song.sections[i].bars;
+      }
       this.done = false;
       this.queue = [];
       this.grid = this.ctx.currentTime + 0.08;
@@ -417,18 +468,20 @@
         const pat = sec ? s.bank[sec.pattern] : s.bank[s.slot];
         const off = this.step % 2 === 1 ? (s.swing / 100) * stepDur * 0.5 : 0;
         const t = this.grid + off;
+        if (this.step === 0) this.engine.clips(s, this.abs, t, stepDur);
         this.engine.triggerStep(s, this.step, t, stepDur, pat, sec ? sec.layers : null);
         this.engine.special(sec, this.bar, this.step, t, stepDur);
         this.queue.push({ step: this.step, t, sec: sec ? this.sec : -1, bar: this.bar });
         this.grid += stepDur;
         this.step = (this.step + 1) % MF.STEPS;
+        if (this.step === 0) this.abs++;
         if (this.step === 0 && sec) {
           this.bar++;
           if (this.bar >= sec.bars) {
             this.bar = 0;
             this.sec++;
             if (this.sec >= sections.length) {
-              if (s.repeat) this.sec = 0;
+              if (s.repeat) { this.sec = 0; this.abs = 0; }
               else { this.done = true; this.finish = this.grid; }
             }
           }
@@ -469,6 +522,7 @@
       for (let step = 0; step < MF.STEPS; step++) {
         const off = step % 2 === 1 ? (state.swing / 100) * stepDur * 0.5 : 0;
         const t = 0.02 + (bi * MF.STEPS + step) * stepDur + off;
+        if (step === 0) eng.clips(state, bi, t, stepDur);
         eng.triggerStep(state, step, t, stepDur, b.pat, b.mask);
         eng.special(b.sec, b.bar, step, t, stepDur);
       }
@@ -509,5 +563,5 @@
     return encodeWav(await renderBuffer(state, bars), true);
   }
 
-  Object.assign(MF, { Engine, Player, plan, renderBuffer, encodeWav, renderWav });
+  Object.assign(MF, { audio, decodeAudio, Engine, Player, plan, renderBuffer, encodeWav, renderWav });
 })(window.MF);

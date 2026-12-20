@@ -12,6 +12,7 @@ Pides una canción, la IA compone los patrones y la estructura, tú la retocas y
 - **IA**: con una API key de Anthropic, Claude compone la canción entera y la ajusta ("más oscuro", "quita el lead del drop", "alarga el outro"). Sin clave, un generador local interpreta palabras clave (estilo, bpm, tonalidad, ambiente).
 - **Estilos rápidos**: techno, house, trance, acid, electro, drum & bass, ambient.
 - **Mezclador**: canal por pista con volumen, pan, EQ de 3 bandas, envíos a delay y reverb, mute/solo y medidores; master con limitador. Doble clic en un control lo restablece. Con "Solo la mezcla" la IA ajusta todo esto ("más graves", "más ancho", "bajo más limpio").
+- **Audio importado** (MP3, WAV, OGG, M4A): en cada pista de batería, *Sonido* sustituye la voz sintética por tu one-shot; en cualquier canal, *Clip* coloca un audio largo desde un compás, con ajuste opcional de tempo por velocidad (cambia el tono). Pasa por el mismo canal (EQ, pan, envíos) y entra en la mezcla y en los stems. El proyecto guarda solo los nombres: al reabrirlo hay que volver a cargar los archivos.
 - **Exportar**: mezcla en WAV, stems en ZIP (mezcla + una pista por instrumento + efectos, alineados) y MIDI (una pista por instrumento, batería en el canal 10).
 - Guardar y cargar proyectos (JSON), deshacer, y guardado automático en el navegador.
 

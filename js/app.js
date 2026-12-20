@@ -266,9 +266,19 @@
         kn.append(l);
         inputs[k] = r;
       });
-      ch.append(el('span', 'cn', MF.LABELS[n]), ms, fb, kn);
+      const imp = el('div', 'imp');
+      let bs = null;
+      if (MF.DRUMS.includes(n)) {
+        bs = el('button', null, 'Sonido'); bs.type = 'button'; bs.dataset.import = 'sample';
+        bs.title = 'Cargar un sonido propio para esta pista';
+        imp.append(bs);
+      }
+      const bc = el('button', null, 'Clip'); bc.type = 'button'; bc.dataset.import = 'clip';
+      bc.title = 'Colocar un audio largo en este canal';
+      imp.append(bc);
+      ch.append(el('span', 'cn', MF.LABELS[n]), ms, fb, kn, imp);
       box.append(ch);
-      strips[n] = { el: ch, m, so, mi, inputs };
+      strips[n] = { el: ch, m, so, mi, inputs, bs, bc };
     });
     const mc = el('div', 'ch master');
     const mf = el('input', 'fader');
@@ -288,6 +298,8 @@
       Object.keys(st.inputs).forEach(k => { if (document.activeElement !== st.inputs[k]) st.inputs[k].value = t[k]; });
       st.m.classList.toggle('on', !!t.mute);
       st.so.classList.toggle('on', !!t.solo);
+      if (st.bs) st.bs.classList.toggle('has', !!t.sample);
+      st.bc.classList.toggle('has', !!t.clip);
     });
     if (strips.master && document.activeElement !== strips.master.inputs.master) strips.master.inputs.master.value = state.fx.master;
     MF.TRACKS.forEach(n => { if (rows[n] && document.activeElement !== rows[n].vol) rows[n].vol.value = state.tracks[n].vol; });
@@ -306,6 +318,8 @@
     if (e.target.dataset.k) remember();
   });
   $('#mixer').addEventListener('click', e => {
+    const ib = e.target.closest('[data-import]');
+    if (ib) { pickAudio(ib.closest('.ch').dataset.track, ib.dataset.import); return; }
     const b = e.target.closest('[data-act]'), ch = e.target.closest('.ch');
     if (!b || !ch || !ch.dataset.track) return;
     const t = state.tracks[ch.dataset.track];
@@ -320,6 +334,80 @@
     const d = MF.defaultState().tracks[ch.dataset.track];
     state.tracks[ch.dataset.track][k] = d[k];
     changed();
+  });
+
+  /* ---------- audio importado ---------- */
+  let audioTarget = null;
+  function pickAudio(track, kind) {
+    audioTarget = { track, kind };
+    $('#file-audio').click();
+  }
+  $('#file-audio').addEventListener('change', async e => {
+    const f = e.target.files[0], tg = audioTarget;
+    e.target.value = '';
+    if (!f || !tg) return;
+    setStatus('Decodificando ' + f.name + '…', 'busy');
+    try {
+      const buf = await MF.decodeAudio(f);
+      remember();
+      const tr = state.tracks[tg.track];
+      MF.audio[tg.kind][tg.track] = buf;
+      if (tg.kind === 'sample') tr.sample = { name: f.name };
+      else {
+        const barSec = (60 / state.bpm) * 4;
+        tr.clip = { name: f.name, start: 1, bars: Math.max(1, Math.min(MF.MAX_BARS, Math.round(buf.duration / barSec))), bpm: 0 };
+      }
+      paintAudio();
+      changed();
+      setStatus((tg.kind === 'sample' ? 'Sonido' : 'Clip') + ' cargado en ' + MF.LABELS[tg.track] + ': ' + f.name + ' (' + buf.duration.toFixed(1) + ' s).', 'ok');
+    } catch (err) {
+      setStatus(err.message, 'error');
+    }
+  });
+
+  function paintAudio() {
+    const box = $('#audio-list');
+    box.textContent = '';
+    MF.TRACKS.forEach(n => {
+      const t = state.tracks[n];
+      [['sample', 'Sonido'], ['clip', 'Clip']].forEach(([kind, label]) => {
+        const v = t[kind];
+        if (!v) return;
+        const row = el('div', 'arow');
+        row.style.setProperty('--c', CH_COLOR(n));
+        row.dataset.track = n; row.dataset.kind = kind;
+        row.append(el('span', 'at', MF.LABELS[n] + ' · ' + label));
+        const loaded = !!MF.audio[kind][n];
+        row.append(el('span', 'an' + (loaded ? '' : ' miss'), loaded ? v.name : v.name + ' (vuelve a cargarlo)'));
+        if (kind === 'clip') {
+          [['start', 'Empieza en el compás', 1, MF.MAX_BARS, 1], ['bars', 'Dura (compases)', 1, MF.MAX_BARS, 1], ['bpm', 'BPM original (0 = sin ajuste)', 0, 300, 0.1]].forEach(([k, lab, min, max, step]) => {
+            const l = el('label', null, lab), i = el('input');
+            i.type = 'number'; i.min = min; i.max = max; i.step = step; i.value = v[k]; i.dataset.k = k;
+            l.append(i); row.append(l);
+          });
+        }
+        const rm = el('button', 'btn', 'Quitar'); rm.type = 'button'; rm.dataset.rm = '1';
+        row.append(rm);
+        box.append(row);
+      });
+    });
+  }
+  $('#audio-list').addEventListener('click', e => {
+    const b = e.target.closest('[data-rm]');
+    if (!b) return;
+    const row = b.closest('.arow');
+    remember();
+    state.tracks[row.dataset.track][row.dataset.kind] = null;
+    // el audio decodificado se conserva en memoria para que Deshacer lo recupere
+    paintAudio(); changed();
+  });
+  $('#audio-list').addEventListener('change', e => {
+    const i = e.target.closest('input[data-k]'), row = e.target.closest('.arow');
+    if (!i || !row) return;
+    remember();
+    const t = state.tracks[row.dataset.track];
+    t.clip = MF.sanitize({ tracks: { [row.dataset.track]: { clip: Object.assign({}, t.clip, { [i.dataset.k]: +i.value }) } } }, state).tracks[row.dataset.track].clip;
+    paintAudio(); changed();
   });
 
   function drawMeters() {
@@ -618,6 +706,7 @@
       paintTrack(n);
     });
     paintMasks();
+    paintAudio();
     changed();
   }
 
