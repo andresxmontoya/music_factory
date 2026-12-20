@@ -1299,7 +1299,11 @@
       if (MF.ai.hasKey()) {
         setStatus('Claude está componiendo…', 'busy');
         try {
-          const patch = await MF.ai.ask(text, state, kind);
+          let measured = null;
+          if (kind === 'mix') {
+            try { measured = MF.dsp.analyze(await MF.renderBuffer(state, exportInfo().bars)); MF.lastAnalysis = measured; } catch (e) { /* sin análisis */ }
+          }
+          const patch = await MF.ai.ask(text, state, kind, undefined, measured);
           replaceState(applyAi(patch, kind));
           if (kind !== 'mix') { selSec = 0; paintSong(); }
           setStatus(kind === 'mix' ? 'Mezcla ajustada por Claude.' : 'Listo: ' + state.name + ' · compuesto por Claude.', 'ok');
@@ -1378,8 +1382,42 @@
   }
 
   $('#btn-export').addEventListener('click', () => runExport('#btn-export', 'Renderizando la mezcla', async info => {
-    download(info.base + '.wav', await MF.renderWav(state, info.bars));
-    setStatus('WAV exportado: ' + (info.song ? 'canción completa' : 'bucle') + ' de ' + info.bars + ' compases a ' + state.bpm + ' bpm.', 'ok');
+    const tv = $('#master-target').value, target = tv === '' ? null : +tv;
+    const blob = await MF.renderWav(state, info.bars, target);
+    download(info.base + '.wav', blob);
+    const m = blob.mastering;
+    setStatus('WAV exportado: ' + (info.song ? 'canción completa' : 'bucle') + ' de ' + info.bars + ' compases a ' + state.bpm + ' bpm.' +
+      (m ? ' Volumen: ' + (m.before != null ? m.before.toFixed(1) : '—') + ' → ' + (m.after != null ? m.after.toFixed(1) : '—') + ' LUFS, pico ' + m.peak.toFixed(1) + ' dBFS.' : ''), 'ok');
+  }));
+
+  /* Informe de mezcla: nivel, pico y balance por bandas, con sugerencias. */
+  function showReport(a) {
+    const box = $('#mix-report');
+    box.hidden = false;
+    box.textContent = '';
+    const head = el('div', 'mr-head');
+    head.append(
+      el('span', null, 'Volumen ' + (a.lufs != null ? a.lufs.toFixed(1) + ' LUFS' : '—')),
+      el('span', null, 'Pico ' + a.peakDb.toFixed(1) + ' dBFS'),
+      el('span', null, 'Crest ' + a.crest.toFixed(1) + ' dB')
+    );
+    box.append(head);
+    const maxPct = Math.max.apply(null, a.bands.map(b => b.pct)) || 1;
+    a.bands.forEach(b => {
+      const row = el('div', 'mr-band');
+      const bar = el('i'); bar.style.width = (b.pct / maxPct * 100) + '%';
+      row.append(el('span', null, b.label), bar, el('b', null, b.pct.toFixed(1) + '%'));
+      box.append(row);
+    });
+    const ul = el('ul', 'mr-tips');
+    MF.dsp.advice(a).forEach(t => ul.append(el('li', null, t)));
+    box.append(ul, el('p', 'hint', 'Sugerencias orientativas: son reglas generales, tu oído decide.'));
+  }
+  $('#btn-analyze').addEventListener('click', () => runExport('#btn-analyze', 'Analizando la mezcla', async info => {
+    const a = MF.dsp.analyze(await MF.renderBuffer(state, info.bars));
+    MF.lastAnalysis = a;
+    showReport(a);
+    setStatus('Análisis listo: ' + (a.lufs != null ? a.lufs.toFixed(1) + ' LUFS, ' : '') + 'pico ' + a.peakDb.toFixed(1) + ' dBFS.', 'ok');
   }));
   $('#btn-stems').addEventListener('click', () => runExport('#btn-stems', 'Renderizando stems', async info => {
     const blob = await MF.renderStems(state, info.bars, t => setStatus(t + '…', 'busy'));

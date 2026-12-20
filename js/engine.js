@@ -390,7 +390,74 @@
     }
 
     /* ----- voces melódicas ----- */
+    /* Voces extra para bajo y lead: 808, FM, pluck y pad. Devuelven true si la onda pedida es una de ellas. */
+    voice(n, t, midi, dur, p, v) {
+      const kind = p.wave;
+      if (!['sub808', 'fm', 'pluck', 'pad'].includes(kind)) return false;
+      const c = this.ctx, f = mtof(midi), dest = this.tg[n];
+      const g = c.createGain();
+      const stop = (nodes, end) => nodes.forEach(o => { o.start(t); o.stop(end); });
+      if (kind === 'sub808') {
+        const o = c.createOscillator(), sh = c.createWaveShaper(), lp = c.createBiquadFilter();
+        const end = Math.max(0.25, Math.min(dur * 1.15, 0.25 + p.decay * 3.2));
+        const curve = new Float32Array(257);
+        for (let k = 0; k < 257; k++) { const x = (k / 128) - 1; curve[k] = Math.tanh(x * 2.2) / Math.tanh(2.2); }
+        sh.curve = curve;
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f * 2.2, t);
+        o.frequency.exponentialRampToValueAtTime(f, t + 0.07);
+        lp.type = 'lowpass'; lp.frequency.value = Math.max(300, Math.min(p.cutoff * 2.5, 9000)); lp.Q.value = 0.7;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(v * (n === 'bass' ? 1 : 0.7), t + 0.004);
+        g.gain.setValueAtTime(v * (n === 'bass' ? 1 : 0.7), t + Math.max(0.01, end * 0.35));
+        g.gain.exponentialRampToValueAtTime(0.0001, t + end);
+        o.connect(sh).connect(lp).connect(g).connect(dest);
+        stop([o], t + end + 0.03);
+      } else if (kind === 'fm') {
+        const car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain();
+        const end = Math.max(0.1, Math.min(dur * 1.05, p.decay * 3));
+        car.type = 'sine'; car.frequency.value = f;
+        mod.type = 'sine'; mod.frequency.value = f * (n === 'bass' ? 1 : 2);
+        const idx = f * (1.5 + p.res / 5);
+        mg.gain.setValueAtTime(idx, t);
+        mg.gain.exponentialRampToValueAtTime(Math.max(1, idx * 0.08), t + Math.max(0.06, p.decay));
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(v * 0.7, t + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + end);
+        mod.connect(mg).connect(car.frequency);
+        car.connect(g).connect(dest);
+        stop([car, mod], t + end + 0.03);
+      } else if (kind === 'pluck') {
+        const o = c.createOscillator(), o2 = c.createOscillator(), lp = c.createBiquadFilter();
+        const end = Math.max(0.12, Math.min(dur * 1.2, 0.12 + p.decay * 1.6));
+        o.type = 'sawtooth'; o.frequency.value = f; o2.type = 'square'; o2.frequency.value = f; o2.detune.value = 9;
+        lp.type = 'lowpass'; lp.Q.value = Math.min(p.res, 8);
+        lp.frequency.setValueAtTime(Math.min(f * 14, 12000), t);
+        lp.frequency.exponentialRampToValueAtTime(Math.max(f * 1.5, 120), t + Math.min(0.25, end * 0.6));
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(v * 0.55, t + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + end);
+        o.connect(lp); o2.connect(lp); lp.connect(g).connect(dest);
+        stop([o, o2], t + end + 0.03);
+      } else { // pad
+        const lp = c.createBiquadFilter(), oscs = [];
+        const rel = 0.3, end = Math.max(0.3, dur) + rel, att = Math.min(0.22, end * 0.4);
+        lp.type = 'lowpass'; lp.Q.value = Math.min(p.res, 6); lp.frequency.value = Math.max(300, Math.min(p.cutoff, 9000));
+        [-12, 0, 12].forEach(det => {
+          const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det;
+          o.connect(lp); oscs.push(o);
+        });
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(v * 0.3, t + att);
+        g.gain.setValueAtTime(v * 0.3, t + Math.max(att, end - rel));
+        g.gain.linearRampToValueAtTime(0, t + end);
+        lp.connect(g).connect(dest);
+        stop(oscs, t + end + 0.03);
+      }
+      return true;
+    }
     bass(t, midi, dur, p, v) {
+      if (this.voice('bass', t, midi, dur, p, v)) return;
       const c = this.ctx, f = mtof(midi);
       const o = c.createOscillator(), sub = c.createOscillator();
       o.type = p.wave; o.frequency.value = f;
@@ -411,6 +478,7 @@
       o.stop(t + end + 0.03); sub.stop(t + end + 0.03);
     }
     lead(t, midi, dur, p, v) {
+      if (this.voice('lead', t, midi, dur, p, v)) return;
       const c = this.ctx, f = mtof(midi);
       const lp = c.createBiquadFilter();
       lp.type = 'lowpass'; lp.Q.value = p.res;
@@ -627,8 +695,14 @@
     return new Blob([view], { type: 'audio/wav' });
   }
 
-  async function renderWav(state, bars) {
-    return encodeWav(await renderBuffer(state, bars), true);
+  /* target: LUFS objetivo (con limitador a −1 dBFS) o null para solo normalizar el pico. */
+  async function renderWav(state, bars, target) {
+    const raw = await renderBuffer(state, bars);
+    if (target == null) return encodeWav(raw, true);
+    const before = MF.dsp.lufs(raw), buf = MF.dsp.masterTo(raw, target, -1);
+    const blob = encodeWav(buf, false);
+    blob.mastering = { before, after: MF.dsp.lufs(buf), peak: MF.dsp.peakDb(buf) };
+    return blob;
   }
 
   Object.assign(MF, { audio, decodeAudio, Engine, Player, plan, renderBuffer, encodeWav, renderWav });

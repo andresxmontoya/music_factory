@@ -241,14 +241,24 @@
           <option value="32">32</option>
         </select>
       </label>
+      <label class="ctl inline" title="Sube o baja la mezcla hasta ese nivel y pone un limitador a −1 dBFS al exportar el WAV">Volumen final
+        <select id="master-target">
+          <option value="">Normalizar el pico (−1 dBFS)</option>
+          <option value="-14">Streaming (−14 LUFS)</option>
+          <option value="-11">Fuerte (−11 LUFS)</option>
+          <option value="-9">Club (−9 LUFS)</option>
+        </select>
+      </label>
       <button id="btn-export" class="btn primary" type="button">Exportar WAV</button>
       <button id="btn-stems" class="btn" type="button" title="Mezcla y un WAV por pista, en un ZIP">Stems (ZIP)</button>
+      <button id="btn-analyze" class="btn" type="button" title="Mide el volumen (LUFS), el pico y el balance de graves, medios y agudos">Analizar mezcla</button>
       <button id="btn-midi" class="btn" type="button" title="Un archivo MIDI con una pista por instrumento">MIDI</button>
       <span class="sep" aria-hidden="true"></span>
       <button id="btn-save" class="btn" type="button">Guardar proyecto</button>
       <button id="btn-load" class="btn" type="button">Cargar proyecto</button>
       <input id="file-load" type="file" accept="application/json,.json" hidden>
     </div>
+    <div id="mix-report" class="mixreport" hidden></div>
   </section>
 
 </main>

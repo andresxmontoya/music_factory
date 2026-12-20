@@ -36,8 +36,8 @@
     perc: 'Percusión', bass: 'Bajo', lead: 'Lead',
     p1: 'Perc 1', p2: 'Perc 2', p3: 'Perc 3', p4: 'Perc 4', p5: 'Perc 5', p6: 'Perc 6', p7: 'Perc 7', p8: 'Perc 8'
   };
-  const WAVES = ['sawtooth', 'square', 'triangle', 'sine'];
-  const WAVE_LABELS = { sawtooth: 'Sierra', square: 'Cuadrada', triangle: 'Triángulo', sine: 'Seno' };
+  const WAVES = ['sawtooth', 'square', 'triangle', 'sine', 'sub808', 'fm', 'pluck', 'pad'];
+  const WAVE_LABELS = { sawtooth: 'Sierra', square: 'Cuadrada', triangle: 'Triángulo', sine: 'Seno', sub808: '808 (sub)', fm: 'FM', pluck: 'Pluck', pad: 'Pad' };
 
   /* ---------- utilidades ---------- */
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

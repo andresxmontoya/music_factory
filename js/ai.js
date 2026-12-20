@@ -28,7 +28,7 @@
     '  "scale": "menor" | "mayor" | "dorica" | "frigia" | "armonica" | "pentamenor",',
     '  "fx": { "delay": 0-1, "reverb": 0-1, "drive": 0-1, "sidechain": 0-1 },',
     '  "synth": {',
-    '    "bass": { "wave": "sawtooth|square|triangle|sine", "cutoff": 80-8000, "res": 0-18, "decay": 0.05-0.8, "octave": -3 a 1 },',
+    '    "bass": { "wave": "sawtooth|square|triangle|sine|sub808|fm|pluck|pad", "cutoff": 80-8000, "res": 0-18, "decay": 0.05-0.8, "octave": -3 a 1 },',
     '    "lead": { mismo formato }',
     '  },',
     '  "mixer": { "kick|clap|hat|ohat|perc|bass|lead": { "vol": 0-1, "pan": -1 a 1, "eqLow": -12 a 12, "eqMid": -12 a 12, "eqHigh": -12 a 12 (dB), "sendD": 0-1 (envío a delay), "sendV": 0-1 (envío a reverb), "mute": bool, "solo": bool } },',
@@ -73,10 +73,15 @@
   }
 
   /* kind: 'song' (canción completa), 'pattern' (un patrón) o 'mix' (solo mezcla y sonido) */
-  async function ask(request, state, kind, signal) {
+  async function ask(request, state, kind, signal, measured) {
     const key = store.get(KEY);
     if (!key) throw new Error('Falta la API key.');
     const user = 'Petición: ' + request + '\n\nCanción actual:\n' + JSON.stringify(MF.toCompact(state)) +
+      (measured ? '\n\nMedición real de la mezcla actual (renderizada): ' + JSON.stringify({
+        lufs: measured.lufs == null ? null : +measured.lufs.toFixed(1), picoDbfs: +measured.peakDb.toFixed(1), crestDb: +measured.crest.toFixed(1),
+        energiaPorBanda: measured.bands.reduce((o, b) => { o[b.key] = +b.pct.toFixed(1); return o; }, {}),
+        avisos: MF.dsp.advice(measured)
+      }) + '\nUsa estos datos para decidir los ajustes de mezcla.' : '') +
       (kind === 'pattern' ? PATTERN_ONLY : kind === 'mix' ? MIX_ONLY : '');
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
