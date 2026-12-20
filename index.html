@@ -219,6 +219,19 @@
         <h3>Audio importado</h3>
         <span class="hint">En cada canal: <b>Sonido</b> sustituye la voz de la pista por tu one-shot (bombo, clap, hi-hat, percusión); <b>Clip</b> coloca un audio largo (loop, voz, stem) desde un compás. MP3, WAV, OGG o M4A.</span>
       </div>
+      <div id="rec-box" class="recbox">
+        <h4>Grabar con el micrófono</h4>
+        <label class="ctl inline">En la pista <select id="rec-track"></select></label>
+        <label class="ctl inline">Entrada <select id="rec-dev"><option value="">Micrófono predeterminado</option></select></label>
+        <label class="check"><input type="checkbox" id="rec-play" checked> Oír la mezcla</label>
+        <label class="check"><input type="checkbox" id="rec-count" checked> Cuenta de un compás</label>
+        <label class="ctl inline" title="Retraso de tu equipo; se recorta del inicio de la grabación">Latencia (ms) <input id="rec-lat" type="number" min="0" max="500" step="5" value="0"></label>
+        <button id="rec-start" class="btn primary" type="button">● Grabar</button>
+        <button id="rec-stop" class="btn" type="button">■ Parar</button>
+        <span id="rec-meter" class="recmeter" aria-label="Nivel del micrófono"><i></i></span>
+        <span id="rec-time" class="song-info">0:00</span>
+        <span id="rec-note" class="hint">Usa audífonos si activas "Oír la mezcla" para que no se cuele en el micrófono. La grabación queda como clip desde el compás 1; Esc la detiene.</span>
+      </div>
       <div class="cliptools">
         <h4>Línea de tiempo de clips</h4>
         <span class="hint">Arrastra para mover · borde derecho: duración · doble clic: cortar en ese compás · Alt+clic o clic derecho: borrar</span>
@@ -284,5 +297,6 @@
 <script src="js/app.js"></script>
 <script src="js/roll.js"></script>
 <script src="js/clips.js"></script>
+<script src="js/mic.js"></script>
 </body>
 </html>

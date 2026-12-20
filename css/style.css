@@ -423,3 +423,13 @@ select {
 .cliptools .hint { flex: 1 1 260px; }
 .cliptl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); margin-bottom: 10px; }
 .cliptl canvas { display: block; touch-action: pan-x; outline: none; }
+
+/* grabación */
+.recbox { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 12px; margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.recbox h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.recbox.rec-on { border-color: #e5484d; box-shadow: 0 0 0 1px #e5484d inset; }
+.recbox #rec-lat { width: 64px; }
+.recbox .hint { flex: 1 1 100%; }
+.recmeter { display: inline-block; width: 140px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.recmeter i { display: block; height: 100%; width: 0; background: #2ec4b6; transition: width 0.06s linear; }
+.recmeter i.hot { background: #e5484d; }
