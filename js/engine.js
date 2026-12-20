@@ -212,7 +212,8 @@
       MF.PLANES.forEach(n => {
         if (!pat[n][step] || !on(n) || !aud(n)) return;
         const b = smp(n);
-        if (b) this.hit(n, T[n].sample, t, 0.9); // sin muestra asignada la pista calla
+        if (b) this.hit(n, T[n].sample, t, 0.9);
+        else if (T[n].voice) this.pvoice(n, t, T[n].voice, 0.9); // sin muestra: voz sintética si la hay; si no, la pista calla
       });
       if (pat.ohat[step] && on('ohat') && aud('ohat')) { if (smp('ohat')) this.hit('ohat', T['ohat'].sample, t, 0.8); else this.ohat(t, 0.8); }
       if (pat.perc[step] && on('perc') && aud('perc')) { if (smp('perc')) this.hit('perc', T['perc'].sample, t, 0.8); else this.perc(t, 0.8, step); }
@@ -383,6 +384,60 @@
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
       n.connect(hp).connect(g).connect(this.tg.ohat);
     }
+    /* Voces sintéticas de percusión (aproximaciones): golpe tonal con caída de tono + ráfaga de ruido filtrado. */
+    pvoice(n, t, kind, v) {
+      const c = this.ctx, dest = this.tg[n];
+      const tone = (f0, f1, dur, vol, type) => {
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = type || 'sine';
+        o.frequency.setValueAtTime(f0, t);
+        o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur * 0.6);
+        g.gain.setValueAtTime(v * vol, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g).connect(dest);
+        o.start(t); o.stop(t + dur + 0.02);
+      };
+      const noise = (dur, vol, ftype, f, q, att) => {
+        const src = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain();
+        src.buffer = this.noiseBuf; src.loop = true;
+        fl.type = ftype; fl.frequency.value = f; fl.Q.value = q || 0.8;
+        const a = att || 0.002;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(v * vol, t + a);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        src.connect(fl).connect(g).connect(dest);
+        src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
+      };
+      switch (kind) {
+        case 'llamador': tone(200, 150, 0.24, 0.9); noise(0.03, 0.25, 'bandpass', 1800, 1.2); break;
+        case 'alegre': tone(340, 250, 0.2, 0.8); noise(0.04, 0.4, 'bandpass', 2600, 1.2); break;
+        case 'tambora': tone(125, 78, 0.38, 1); noise(0.07, 0.25, 'lowpass', 600, 0.7); break;
+        case 'guache': noise(0.08, 0.5, 'bandpass', 5500, 0.9, 0.012); break;
+        case 'conga': tone(330, 290, 0.3, 0.85, 'triangle'); noise(0.025, 0.25, 'bandpass', 2000, 1.2); break;
+        case 'congaslap': noise(0.07, 0.8, 'bandpass', 1500, 2.2); tone(420, 330, 0.09, 0.5); break;
+        case 'congabass': tone(150, 105, 0.42, 1); noise(0.03, 0.2, 'lowpass', 500, 0.7); break;
+        case 'bongo': tone(470, 420, 0.15, 0.8, 'triangle'); noise(0.02, 0.2, 'bandpass', 3000, 1.2); break;
+        case 'clave': tone(2500, 2400, 0.07, 0.8); break;
+        case 'cowbell': {
+          [560, 845].forEach(f => {
+            const o = c.createOscillator(), fl = c.createBiquadFilter(), g = c.createGain();
+            o.type = 'square'; o.frequency.value = f;
+            fl.type = 'bandpass'; fl.frequency.value = 700; fl.Q.value = 1.5;
+            g.gain.setValueAtTime(v * 0.28, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+            o.connect(fl).connect(g).connect(dest);
+            o.start(t); o.stop(t + 0.3);
+          });
+          break;
+        }
+        case 'guiro': noise(0.05, 0.4, 'highpass', 4500, 0.7); break;
+        case 'maracas': noise(0.05, 0.45, 'highpass', 6500, 0.7, 0.004); break;
+        case 'timbal': tone(520, 430, 0.2, 0.7); noise(0.06, 0.4, 'bandpass', 3500, 1); break;
+        case 'caja': noise(0.13, 0.7, 'bandpass', 2200, 0.8); tone(220, 170, 0.1, 0.5); break;
+        default: break;
+      }
+    }
+
     perc(t, v, step) {
       const c = this.ctx, o = c.createOscillator(), g = c.createGain();
       const f = 520 * [1, 1.5, 1.25, 2][step % 4];

@@ -37,6 +37,13 @@
     p1: 'Perc 1', p2: 'Perc 2', p3: 'Perc 3', p4: 'Perc 4', p5: 'Perc 5', p6: 'Perc 6', p7: 'Perc 7', p8: 'Perc 8'
   };
   const WAVES = ['sawtooth', 'square', 'triangle', 'sine', 'sub808', 'fm', 'pluck', 'pad'];
+  /* Voces sintéticas de percusión para las pistas Perc 1–8 (suenan cuando no hay muestra asignada). */
+  const VOICE_LABELS = {
+    llamador: 'Llamador', alegre: 'Tambor alegre', tambora: 'Tambora', guache: 'Guache', conga: 'Conga abierta',
+    congaslap: 'Conga slap', congabass: 'Tumba (grave)', bongo: 'Bongó', clave: 'Clave', cowbell: 'Campana',
+    guiro: 'Güiro', maracas: 'Maracas', timbal: 'Timbal', caja: 'Caja'
+  };
+  const VOICES = Object.keys(VOICE_LABELS);
   const WAVE_LABELS = { sawtooth: 'Sierra', square: 'Cuadrada', triangle: 'Triángulo', sine: 'Seno', sub808: '808 (sub)', fm: 'FM', pluck: 'Pluck', pad: 'Pad' };
 
   /* ---------- utilidades ---------- */
@@ -200,7 +207,7 @@
   }
   /* Canal de mezcla por defecto: volumen, mute, solo, pan, EQ de 3 bandas (dB) y envíos a delay/reverb. */
   function strip(o) {
-    return Object.assign({ vol: 0.7, mute: false, solo: false, pan: 0, eqLow: 0, eqMid: 0, eqHigh: 0, sendD: 0, sendV: 0, sample: null, clip: null }, o);
+    return Object.assign({ vol: 0.7, mute: false, solo: false, pan: 0, eqLow: 0, eqMid: 0, eqHigh: 0, sendD: 0, sendV: 0, sample: null, clip: null, voice: null }, o);
   }
 
   /* tracks[n].steps / .notes apuntan al patrón que se edita (misma referencia). */
@@ -340,6 +347,7 @@
       }
       if (isObj && 'sample' in t) dst.sample = DRUMS.includes(n) ? cleanSample(t.sample) : null;
       if (isObj && 'clip' in t) dst.clip = cleanClip(t.clip);
+      if (isObj && 'voice' in t) dst.voice = PLANES.includes(n) && VOICES.includes(t.voice) ? t.voice : null;
       const mx = (patch.mixer && typeof patch.mixer[n] === 'object' && patch.mixer[n]) || (isObj ? t : null);
       if (mx) {
         if (mx !== t) dst.vol = numIn(mx.vol, 0, 1, dst.vol);
@@ -826,7 +834,7 @@
 
   Object.assign(MF, {
     STEPS, ROWS, MAX_BARS, MAX_SECTIONS, LETTERS, NOTE_NAMES, SCALES, DRUMS, PLANES, MELODIC, TRACKS, LABELS,
-    WAVES, WAVE_LABELS, STYLE_LIST, clamp, scaleSemis, midiOf, noteName, defaultState, blankPattern,
+    WAVES, WAVE_LABELS, VOICES, VOICE_LABELS, STYLE_LIST, clamp, scaleSemis, midiOf, noteName, defaultState, blankPattern,
     isEmptyPattern, cleanRoll, clipRegions, setClipRegions, rollFromGrid, bind, serialize, sanitize, cloneState, songBars, songSeconds, toCompact,
     generate, randomStyleKey, localGenerate, localMix, mutate, clearSlot, copySlot, clone
   });

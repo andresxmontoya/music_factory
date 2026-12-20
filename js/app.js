@@ -178,9 +178,16 @@
       btns.push(b);
       return b;
     });
+    let voiceSel = null;
+    if (MF.PLANES.includes(name)) {
+      voiceSel = select('voice', [['', 'Sin voz sintética']].concat(MF.VOICES.map(v => [v, MF.VOICE_LABELS[v]])));
+      voiceSel.title = 'Voz sintética: suena si la pista no tiene una muestra asignada';
+      voiceSel.setAttribute('aria-label', 'Voz sintética de ' + MF.LABELS[name]);
+      hd.h.append(voiceSel);
+    }
     row.append(hd.h, steps);
     seq.append(row);
-    rows[name] = { el: row, vol: hd.vol, mute: hd.mute, btns, nameEl: hd.nameEl };
+    rows[name] = { el: row, vol: hd.vol, mute: hd.mute, btns, nameEl: hd.nameEl, voiceSel };
   }
 
   function buildMelodic(name) {
@@ -346,10 +353,10 @@
 
   /* ---------- pistas de percusión libres (Perc 1–8) ---------- */
   const revealed = {};
-  const laneUsed = n => !!state.tracks[n].sample || !!revealed[n] || state.bank.some(p => p[n].some(Boolean));
+  const laneUsed = n => !!state.tracks[n].sample || !!state.tracks[n].voice || !!revealed[n] || state.bank.some(p => p[n].some(Boolean));
   const laneName = n => {
     const smp = state.tracks[n].sample;
-    return smp ? smp.name.replace(/\.[^.]+$/, '').slice(0, 22) : MF.LABELS[n];
+    return smp ? smp.name.replace(/\.[^.]+$/, '').slice(0, 22) : (state.tracks[n].voice ? MF.VOICE_LABELS[state.tracks[n].voice] : MF.LABELS[n]);
   };
   function paintLanes() {
     MF.PLANES.forEach(n => {
@@ -360,6 +367,15 @@
     const lane = $('#btn-lane');
     if (lane) lane.hidden = MF.PLANES.every(laneUsed);
   }
+  seq.addEventListener('change', e => {
+    const s = e.target.closest('select[data-act="voice"]'), row = e.target.closest('.row');
+    if (!s || !row) return;
+    remember();
+    state.tracks[row.dataset.track].voice = s.value || null;
+    changed();
+    const v = s.value;
+    if (v && player.engine && !player.playing) { try { player.engine.pvoice(row.dataset.track, player.engine.ctx.currentTime + 0.02, v, 0.9); } catch (err) { /* sin vista previa */ } }
+  });
   $('#btn-lane').addEventListener('click', () => {
     const next = MF.PLANES.find(n => !laneUsed(n));
     if (next) { revealed[next] = true; paintLanes(); paintEditor(); }
@@ -856,6 +872,7 @@
   function paintTrack(name) {
     const tr = state.tracks[name], r = rows[name];
     r.mute.classList.toggle('active', tr.mute);
+    if (r.voiceSel) r.voiceSel.value = tr.voice || '';
     r.el.classList.toggle('muted', tr.mute);
     if (r.btns) {
       r.btns.forEach((b, i) => {
