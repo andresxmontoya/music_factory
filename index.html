@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Factory — consola de IA para música electrónica</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">MF</span>
+    <div>
+      <h1>MUSIC FACTORY</h1>
+      <p>Consola de IA · 16 pasos · sintetizador y caja de ritmos</p>
+    </div>
+  </div>
+  <div class="scopebox">
+    <span id="pattern-name" class="pattern-name">—</span>
+    <canvas id="scope" width="360" height="52" aria-label="Osciloscopio"></canvas>
+  </div>
+</header>
+
+<main>
+
+  <section class="panel ai" aria-labelledby="ai-title">
+    <h2 id="ai-title">Pídele a la IA</h2>
+    <div class="ai-row">
+      <input id="prompt" type="text" autocomplete="off" spellcheck="false"
+             placeholder="Ej.: techno oscuro a 132 bpm en la menor, bajo rodante y lead con eco">
+      <button id="btn-generate" class="btn primary" type="button">Generar</button>
+    </div>
+    <div class="chips" id="chips" role="group" aria-label="Estilos rápidos"></div>
+    <p id="ai-status" class="status" role="status"></p>
+    <details id="ai-settings">
+      <summary>Conectar con Claude (API)</summary>
+      <p class="hint">
+        Con una API key de Anthropic, Claude compone el patrón completo a partir de lo que escribas y puede
+        ajustarlo ("más oscuro", "quita el lead"). La clave se guarda solo en este navegador y se envía
+        directamente a api.anthropic.com. Sin clave, la consola interpreta palabras clave localmente.
+      </p>
+      <div class="key-row">
+        <label>API key
+          <input id="api-key" type="password" autocomplete="off" placeholder="sk-ant-…">
+        </label>
+        <label>Modelo
+          <input id="api-model" type="text" autocomplete="off" spellcheck="false">
+        </label>
+        <button id="btn-save-key" class="btn" type="button">Guardar</button>
+        <button id="btn-clear-key" class="btn" type="button">Borrar</button>
+      </div>
+      <p id="key-state" class="hint"></p>
+    </details>
+  </section>
+
+  <section class="panel transport" aria-label="Transporte">
+    <button id="btn-play" class="btn play" type="button" aria-pressed="false">▶ Reproducir</button>
+
+    <label class="ctl">BPM <output id="bpm-out">128</output>
+      <input id="bpm" type="range" min="60" max="200" step="1">
+    </label>
+    <label class="ctl">Swing <output id="swing-out">0</output>
+      <input id="swing" type="range" min="0" max="60" step="1">
+    </label>
+    <label class="ctl">Tónica
+      <select id="root"></select>
+    </label>
+    <label class="ctl">Escala
+      <select id="scale"></select>
+    </label>
+
+    <div class="btns">
+      <button id="btn-mutate" class="btn" type="button" title="Cambia un poco el patrón actual">Mutar</button>
+      <button id="btn-random" class="btn" type="button" title="Estilo y patrón al azar">Aleatorio</button>
+      <button id="btn-clear" class="btn" type="button">Limpiar</button>
+      <button id="btn-undo" class="btn" type="button" title="Ctrl/Cmd + Z">Deshacer</button>
+    </div>
+  </section>
+
+  <section class="panel seqpanel" aria-label="Secuenciador">
+    <div class="seqscroll"><div id="seq" class="seq"></div></div>
+  </section>
+
+  <section class="panel fxpanel" aria-label="Efectos y exportación">
+    <div class="fxgrid">
+      <label class="ctl">Delay <input id="fx-delay" type="range" min="0" max="1" step="0.01"></label>
+      <label class="ctl">Reverb <input id="fx-reverb" type="range" min="0" max="1" step="0.01"></label>
+      <label class="ctl">Saturación <input id="fx-drive" type="range" min="0" max="1" step="0.01"></label>
+      <label class="ctl">Sidechain <input id="fx-sidechain" type="range" min="0" max="1" step="0.01"></label>
+      <label class="ctl">Volumen <input id="fx-master" type="range" min="0" max="1" step="0.01"></label>
+    </div>
+    <div class="exportbar">
+      <label class="ctl inline">Compases
+        <select id="bars">
+          <option value="4">4</option>
+          <option value="8" selected>8</option>
+          <option value="16">16</option>
+          <option value="32">32</option>
+        </select>
+      </label>
+      <button id="btn-export" class="btn primary" type="button">Exportar WAV</button>
+      <button id="btn-save" class="btn" type="button">Guardar patrón</button>
+      <button id="btn-load" class="btn" type="button">Cargar patrón</button>
+      <input id="file-load" type="file" accept="application/json,.json" hidden>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <span>Espacio: reproducir / detener · clic o arrastra para pintar pasos · en el piano roll, clic en una nota la borra</span>
+</footer>
+
+<script src="js/music.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
