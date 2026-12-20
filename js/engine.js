@@ -286,23 +286,29 @@
       MF.TRACKS.forEach(n => {
         const c = s.tracks[n].clip, buf = audio.clip[n];
         if (!c || !buf || (this.only && this.only !== n)) return;
-        const at = c.start - 1;
-        const go = s.mode === 'song' && s.song.sections.length
-          ? abs === at
-          : abs >= at && (abs - at) % c.bars === 0; // en bucle, el clip se repite cada `bars` compases
-        if (!go) return;
-        const dur = c.bars * MF.STEPS * stepDur;
-        const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+        const barSec = MF.STEPS * stepDur;
         const r = MF.dsp.clipRatio(c, s.bpm), sb = r ? MF.dsp.cached(buf, r) : null;
-        src.buffer = sb || buf;
         // con time-stretch el clip ya viene ajustado; si no, se ajusta por velocidad (cambia el tono)
-        src.playbackRate.value = sb ? 1 : (c.bpm > 0 ? s.bpm / c.bpm : 1);
-        g.gain.setValueAtTime(0.9, t);
-        g.gain.setValueAtTime(0.9, Math.max(t, t + dur - 0.03));
-        g.gain.linearRampToValueAtTime(0, t + dur);
-        src.connect(g).connect(this.tg[n]);
-        src.start(t);
-        src.stop(t + dur + 0.01);
+        const rate = sb ? 1 : (c.bpm > 0 ? s.bpm / c.bpm : 1);
+        MF.clipRegions(c).forEach(reg => {
+          const at = reg.start - 1;
+          const go = s.mode === 'song' && s.song.sections.length
+            ? abs === at
+            : abs >= at && (abs - at) % reg.bars === 0; // en bucle, cada región se repite cada `bars` compases
+          if (!go) return;
+          const dur = reg.bars * barSec, vol = 0.9 * reg.gain;
+          const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+          src.buffer = sb || buf;
+          src.playbackRate.value = rate;
+          g.gain.setValueAtTime(vol, t);
+          g.gain.setValueAtTime(vol, Math.max(t, t + dur - 0.03));
+          g.gain.linearRampToValueAtTime(0, t + dur);
+          src.connect(g).connect(this.tg[n]);
+          const skip = reg.off * barSec * rate; // segundos del búfer que se saltan
+          if (skip < src.buffer.duration) src.start(t, skip);
+          else return;
+          src.stop(t + dur + 0.01);
+        });
       });
     }
 

@@ -219,6 +219,14 @@
         <h3>Audio importado</h3>
         <span class="hint">En cada canal: <b>Sonido</b> sustituye la voz de la pista por tu one-shot (bombo, clap, hi-hat, percusión); <b>Clip</b> coloca un audio largo (loop, voz, stem) desde un compás. MP3, WAV, OGG o M4A.</span>
       </div>
+      <div class="cliptools">
+        <h4>Línea de tiempo de clips</h4>
+        <span class="hint">Arrastra para mover · borde derecho: duración · doble clic: cortar en ese compás · Alt+clic o clic derecho: borrar</span>
+        <button id="clip-dup" class="btn" type="button" title="Copia el clip seleccionado justo después">Duplicar</button>
+        <button id="clip-half" class="btn" type="button" title="Parte el clip seleccionado por la mitad">Cortar a la mitad</button>
+        <button id="clip-del" class="btn" type="button">Borrar</button>
+      </div>
+      <div class="cliptl"><canvas id="clip-tl" width="10" height="10" aria-label="Línea de tiempo de clips"></canvas></div>
       <div id="audio-list" class="audio-list"></div>
       <input id="file-audio" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" hidden>
     </div>
@@ -275,5 +283,6 @@
 <script src="js/ai.js"></script>
 <script src="js/app.js"></script>
 <script src="js/roll.js"></script>
+<script src="js/clips.js"></script>
 </body>
 </html>

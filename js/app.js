@@ -1483,5 +1483,5 @@
   flatLine();
   setStatus('Escribe una idea y pulsa Generar, o elige un estilo. Después, Espacio para reproducir.', '');
 
-  MF.app = { state, player, replaceState, sync, paintSong, remember, changed, setStatus };
+  MF.app = { state, player, replaceState, sync, paintSong, paintAudio, remember, changed, setStatus };
 })(window.MF);

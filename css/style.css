@@ -416,3 +416,10 @@ select {
 .mr-band b { color: var(--text); font-family: var(--mono); font-weight: 500; text-align: right; }
 .mr-tips { margin: 10px 0 4px; padding-left: 18px; font-size: 13px; }
 @media (max-width: 640px) { .mr-band { grid-template-columns: 120px 1fr 48px; } }
+
+/* línea de tiempo de clips */
+.cliptools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 6px; }
+.cliptools h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.cliptools .hint { flex: 1 1 260px; }
+.cliptl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); margin-bottom: 10px; }
+.cliptl canvas { display: block; touch-action: pan-x; outline: none; }

@@ -253,8 +253,35 @@
       bars: Math.round(numIn(v.bars, 1, MAX_BARS, 8)),
       bpm: Number.isFinite(bpm) && bpm >= 40 && bpm <= 300 ? Math.round(bpm * 10) / 10 : 0 // 0 = sin ajuste de tempo
     };
+    o.off = Math.round(numIn(v.off, 0, MAX_BARS, 0) * 4) / 4;      // compases del audio que se saltan al empezar
+    o.gain = Math.round(numIn(v.gain, 0, 1.5, 1) * 100) / 100;
+    if (Array.isArray(v.more)) {
+      // copias del mismo audio en otros puntos de la línea de tiempo (cortes y duplicados)
+      o.more = v.more.slice(0, 32).map(r => r && typeof r === 'object' ? {
+        start: Math.round(numIn(r.start, 1, MAX_BARS, 1)),
+        bars: Math.round(numIn(r.bars, 1, MAX_BARS, 1)),
+        off: Math.round(numIn(r.off, 0, MAX_BARS, 0) * 4) / 4,
+        gain: Math.round(numIn(r.gain, 0, 1.5, 1) * 100) / 100
+      } : null).filter(Boolean);
+      if (!o.more.length) delete o.more;
+    }
     if (typeof v.lib === 'string' && v.lib.length <= 200) o.lib = v.lib;
     o.keep = v.keep !== false; // ajustar al tempo sin cambiar el tono (time-stretch)
+    return o;
+  }
+  /* Regiones de un clip: la principal más las copias. Cada una {start, bars, off, gain}; i = índice (0 = principal). */
+  function clipRegions(c) {
+    if (!c) return [];
+    const out = [{ start: c.start, bars: c.bars, off: c.off || 0, gain: c.gain == null ? 1 : c.gain, i: 0 }];
+    (c.more || []).forEach((r, k) => out.push({ start: r.start, bars: r.bars, off: r.off || 0, gain: r.gain == null ? 1 : r.gain, i: k + 1 }));
+    return out;
+  }
+  /* Escribe de vuelta la lista de regiones (la primera pasa a ser la principal). Devuelve el clip nuevo o null si queda vacío. */
+  function setClipRegions(c, regs) {
+    if (!regs.length) return null;
+    const p = regs[0];
+    const o = Object.assign({}, c, { start: p.start, bars: p.bars, off: p.off, gain: p.gain });
+    if (regs.length > 1) o.more = regs.slice(1).map(r => ({ start: r.start, bars: r.bars, off: r.off, gain: r.gain })); else delete o.more;
     return o;
   }
   function cleanSection(x, i) {
@@ -800,7 +827,7 @@
   Object.assign(MF, {
     STEPS, ROWS, MAX_BARS, MAX_SECTIONS, LETTERS, NOTE_NAMES, SCALES, DRUMS, PLANES, MELODIC, TRACKS, LABELS,
     WAVES, WAVE_LABELS, STYLE_LIST, clamp, scaleSemis, midiOf, noteName, defaultState, blankPattern,
-    isEmptyPattern, cleanRoll, rollFromGrid, bind, serialize, sanitize, cloneState, songBars, songSeconds, toCompact,
+    isEmptyPattern, cleanRoll, clipRegions, setClipRegions, rollFromGrid, bind, serialize, sanitize, cloneState, songBars, songSeconds, toCompact,
     generate, randomStyleKey, localGenerate, localMix, mutate, clearSlot, copySlot, clone
   });
 })(window.MF = window.MF || {});
