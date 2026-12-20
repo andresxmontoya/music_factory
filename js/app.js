@@ -490,16 +490,21 @@
     const items = MF.lib.list().filter(m => { const c = MF.lib.classify(m); return (c.region + '|' + c.rhythm) === rhythm; })
       .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
     const groups = new Map();
-    items.forEach(m => { const k = stemOf(m.name); if (!groups.has(k)) groups.set(k, m); });
+    items.forEach(m => { const k = stemOf(m.name); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(m); });
     setStatus('Montando el kit…', 'busy');
     const picks = [];
     let loops = 0;
-    for (const m of groups.values()) {
+    for (const members of groups.values()) {
       if (picks.length >= MF.PLANES.length) break;
+      const m = members[0];
       try {
         const buf = await MF.lib.getBuffer(m.id);
         if (buf.duration > 4) { loops++; continue; } // audios largos: mejor como clip
-        picks.push([m, buf]);
+        const alts = [];
+        for (const x of members.slice(1, 5)) { // el resto del mismo instrumento pasa a variantes (round-robin)
+          try { const b = await MF.lib.getBuffer(x.id); if (b.duration <= 4) alts.push([x, b]); } catch (e) { /* se omite */ }
+        }
+        picks.push([m, buf, alts]);
       } catch (e) { /* se omite */ }
     }
     if (!picks.length) { setStatus('Ese ritmo solo tiene audios largos (loops). Colócalos con "Como clip largo en…".', 'error'); return; }
@@ -507,7 +512,8 @@
     MF.PLANES.forEach((n, i) => {
       if (picks[i]) {
         MF.audio.sample[n] = picks[i][1];
-        state.tracks[n].sample = { name: picks[i][0].name, lib: picks[i][0].id };
+        const alts = picks[i][2].map(([x, b]) => { const id = Math.random().toString(36).slice(2, 8); MF.audio.altBuf[id] = b; return { id, name: x.name, lib: x.id }; });
+        state.tracks[n].sample = { name: picks[i][0].name, lib: picks[i][0].id, alts };
         revealed[n] = true;
       }
     });
@@ -607,6 +613,13 @@
       try { MF.audio.sample[n] = await MF.lib.getBuffer(smp.lib); any = true; } catch (e) { /* queda marcada como faltante */ }
     }
     for (const n of MF.TRACKS) {
+      const sp = state.tracks[n].sample;
+      for (const a of (sp && sp.alts) || []) {
+        if (!a.lib || MF.audio.altBuf[a.id] || !MF.lib.get(a.lib)) continue;
+        try { MF.audio.altBuf[a.id] = await MF.lib.getBuffer(a.lib); any = true; } catch (e) { /* faltante */ }
+      }
+    }
+    for (const n of MF.TRACKS) {
       const c = state.tracks[n].clip;
       if (!c || !c.lib || MF.audio.clip[n] || !MF.lib.get(c.lib)) continue;
       try { MF.audio.clip[n] = await MF.lib.getBuffer(c.lib); any = true; } catch (e) { /* queda marcada como faltante */ }
@@ -629,6 +642,16 @@
       const buf = await MF.decodeAudio(f);
       remember();
       const tr = state.tracks[tg.track];
+      if (tg.kind === 'alt') {
+        if (!tr.sample) throw new Error('Carga primero un sonido en esa pista.');
+        if ((tr.sample.alts || []).length >= 4) throw new Error('Máximo 4 variantes por pista.');
+        const id = Math.random().toString(36).slice(2, 8);
+        MF.audio.altBuf[id] = buf;
+        tr.sample.alts = (tr.sample.alts || []).concat([{ id, name: f.name }]);
+        paintAudio(); changed();
+        setStatus('Variante añadida a ' + MF.LABELS[tg.track] + ': ' + f.name + '.', 'ok');
+        return;
+      }
       MF.audio[tg.kind][tg.track] = buf;
       if (tg.kind === 'sample') tr.sample = { name: f.name };
       else {
@@ -664,6 +687,39 @@
             l.append(i); row.append(l);
           });
         }
+        if (kind === 'sample') {
+          const num = (k, lab, min, max, step, val) => {
+            const l = el('label', null, lab), i = el('input');
+            i.type = 'number'; i.min = min; i.max = max; i.step = step; i.value = val; i.dataset.s = k;
+            l.append(i); return l;
+          };
+          const sel = (k, lab, opts, val) => {
+            const l = el('label', null, lab), i = el('select'); i.dataset.s = k;
+            opts.forEach(([v, t2]) => { const o = el('option', null, t2); o.value = v; i.append(o); });
+            i.value = String(val); l.append(i); return l;
+          };
+          row.append(
+            num('tune', 'Afinación (semitonos)', -24, 24, 0.5, v.tune || 0),
+            num('att', 'Ataque (ms)', 0, 500, 1, v.att || 0),
+            num('dec', 'Caída (ms, 0 = natural)', 0, 4000, 10, v.dec || 0),
+            num('human', 'Humanizar (0–1)', 0, 1, 0.05, v.human || 0),
+            sel('choke', 'Grupo de corte', [['0', 'Ninguno'], ['1', 'A'], ['2', 'B'], ['3', 'C'], ['4', 'D']], v.choke || 0),
+            sel('mode', 'Variantes', [['rr', 'Round-robin'], ['vel', 'Por velocidad']], v.mode || 'rr')
+          );
+          const rl = el('label', null, 'Invertir'), rc = el('input'); rc.type = 'checkbox'; rc.checked = !!v.rev; rc.dataset.s = 'rev';
+          rl.append(rc); row.append(rl);
+          (v.alts || []).forEach(a => {
+            const ok = !!MF.audio.altBuf[a.id];
+            const chip = el('span', 'an alt' + (ok ? '' : ' miss'), '+ ' + (ok ? a.name : a.name + ' (vuelve a cargarlo)'));
+            const x = el('button', 'btn', '✕'); x.type = 'button'; x.dataset.altrm = a.id; x.title = 'Quitar variante';
+            row.append(chip, x);
+          });
+          if ((v.alts || []).length < 4) {
+            const add = el('button', 'btn', '+ Variante'); add.type = 'button'; add.dataset.altadd = '1';
+            add.title = 'Otro golpe del mismo instrumento: suenan en round-robin o según la velocidad';
+            row.append(add);
+          }
+        }
         const rm = el('button', 'btn', 'Quitar'); rm.type = 'button'; rm.dataset.rm = '1';
         row.append(rm);
         box.append(row);
@@ -671,6 +727,16 @@
     });
   }
   $('#audio-list').addEventListener('click', e => {
+    const row0 = e.target.closest('.arow');
+    if (row0 && e.target.closest('[data-altadd]')) { pickAudio(row0.dataset.track, 'alt'); return; }
+    const ar = e.target.closest('[data-altrm]');
+    if (ar && row0) {
+      remember();
+      const sp = state.tracks[row0.dataset.track].sample;
+      sp.alts = (sp.alts || []).filter(x => x.id !== ar.dataset.altrm);
+      paintAudio(); changed();
+      return;
+    }
     const b = e.target.closest('[data-rm]');
     if (!b) return;
     const row = b.closest('.arow');
@@ -680,6 +746,15 @@
     paintAudio(); changed();
   });
   $('#audio-list').addEventListener('change', e => {
+    const si = e.target.closest('[data-s]'), srow = e.target.closest('.arow');
+    if (si && srow) {
+      remember();
+      const t = state.tracks[srow.dataset.track];
+      const val = si.type === 'checkbox' ? si.checked : (si.tagName === 'SELECT' && si.dataset.s === 'mode' ? si.value : +si.value);
+      t.sample = MF.sanitize({ tracks: { [srow.dataset.track]: { sample: Object.assign({}, t.sample, { [si.dataset.s]: val }) } } }, state).tracks[srow.dataset.track].sample;
+      paintAudio(); changed();
+      return;
+    }
     const i = e.target.closest('input[data-k]'), row = e.target.closest('.arow');
     if (!i || !row) return;
     remember();

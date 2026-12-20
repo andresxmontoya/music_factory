@@ -394,3 +394,7 @@ select {
 .knobs label { display: grid; gap: 1px; font: 10px var(--mono); color: var(--muted); text-align: center; }
 .knobs input { width: 100%; min-width: 0; accent-color: var(--c, var(--drum)); }
 .ch .sub { font: 10px var(--mono); color: var(--muted); }
+
+.arow .an.alt{color:var(--text,#ddd)}
+.arow select{background:var(--panel2,#1c2030);color:inherit;border:1px solid #333a50;border-radius:6px;padding:3px 6px}
+.arow input[type=number]{width:74px}

@@ -197,6 +197,16 @@
     if (!v || typeof v !== 'object' || typeof v.name !== 'string') return null;
     const o = { name: v.name.slice(0, 80) };
     if (typeof v.lib === 'string' && v.lib.length <= 200) o.lib = v.lib; // id en la biblioteca persistente
+    o.tune = Math.round(numIn(v.tune, -24, 24, 0) * 100) / 100;   // semitonos
+    o.att = Math.round(numIn(v.att, 0, 500, 0));                  // ataque (ms)
+    o.dec = Math.round(numIn(v.dec, 0, 4000, 0));                 // caída (ms); 0 = natural
+    o.rev = !!v.rev;
+    o.choke = Math.round(numIn(v.choke, 0, 4, 0));                // grupo de corte (0 = ninguno)
+    o.mode = v.mode === 'vel' ? 'vel' : 'rr';                     // variantes: round-robin o por velocidad
+    o.human = Math.round(numIn(v.human, 0, 1, 0) * 100) / 100;    // humanización
+    o.alts = (Array.isArray(v.alts) ? v.alts : []).slice(0, 4)
+      .filter(a => a && typeof a.name === 'string' && typeof a.id === 'string' && /^[a-z0-9]{1,20}$/.test(a.id))
+      .map(a => { const x = { id: a.id, name: a.name.slice(0, 80) }; if (typeof a.lib === 'string' && a.lib.length <= 200) x.lib = a.lib; return x; });
     return o;
   }
   function cleanClip(v) {

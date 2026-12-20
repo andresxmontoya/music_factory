@@ -5,7 +5,20 @@
 
   const { TRACKS, DRUMS, MELODIC } = MF;
   /* Audio importado (en memoria): one-shots que sustituyen la voz de una pista y clips largos. */
-  const audio = { sample: {}, clip: {}, ctx: null };
+  const audio = { sample: {}, clip: {}, altBuf: {}, ctx: null };
+  /* Copia invertida de un AudioBuffer (en caché por buffer). */
+  const revCache = new WeakMap();
+  function reversed(ctx, buf) {
+    let r = revCache.get(buf);
+    if (r) return r;
+    r = ctx.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const a = buf.getChannelData(c), b = r.getChannelData(c);
+      for (let i = 0, n = a.length; i < n; i++) b[i] = a[n - 1 - i];
+    }
+    revCache.set(buf, r);
+    return r;
+  }
   async function decodeAudio(file) {
     if (file.size > 40 * 1024 * 1024) throw new Error('El archivo pesa más de 40 MB.');
     if (!audio.ctx) { const AC = window.AudioContext || window.webkitAudioContext; audio.ctx = new AC(); }
@@ -188,21 +201,21 @@
 
       const smp = n => (T[n].sample && audio.sample[n]) || null;
       if (pat.kick[step] && on('kick')) {
-        if (aud('kick')) { if (smp('kick')) this.hit('kick', smp('kick'), t, 1); else this.kick(t, 1); }
+        if (aud('kick')) { if (smp('kick')) this.hit('kick', T['kick'].sample, t, 1); else this.kick(t, 1); }
         this.duck(t, this.sc); // el sidechain actúa aunque se renderice otra pista
       }
-      if (pat.clap[step] && on('clap') && aud('clap')) { if (smp('clap')) this.hit('clap', smp('clap'), t, 0.9); else this.clap(t, 0.9); }
+      if (pat.clap[step] && on('clap') && aud('clap')) { if (smp('clap')) this.hit('clap', T['clap'].sample, t, 0.9); else this.clap(t, 0.9); }
       if (pat.hat[step] && on('hat') && aud('hat')) {
         const v = step % 4 === 2 ? 0.9 : (step % 2 ? 0.45 : 0.65);
-        if (smp('hat')) this.hit('hat', smp('hat'), t, v); else this.hat(t, v);
+        if (smp('hat')) this.hit('hat', T.hat.sample, t, v); else this.hat(t, v);
       }
       MF.PLANES.forEach(n => {
         if (!pat[n][step] || !on(n) || !aud(n)) return;
         const b = smp(n);
-        if (b) this.hit(n, b, t, 0.9); // sin muestra asignada la pista calla
+        if (b) this.hit(n, T[n].sample, t, 0.9); // sin muestra asignada la pista calla
       });
-      if (pat.ohat[step] && on('ohat') && aud('ohat')) { if (smp('ohat')) this.hit('ohat', smp('ohat'), t, 0.8); else this.ohat(t, 0.8); }
-      if (pat.perc[step] && on('perc') && aud('perc')) { if (smp('perc')) this.hit('perc', smp('perc'), t, 0.8); else this.perc(t, 0.8, step); }
+      if (pat.ohat[step] && on('ohat') && aud('ohat')) { if (smp('ohat')) this.hit('ohat', T['ohat'].sample, t, 0.8); else this.ohat(t, 0.8); }
+      if (pat.perc[step] && on('perc') && aud('perc')) { if (smp('perc')) this.hit('perc', T['perc'].sample, t, 0.8); else this.perc(t, 0.8, step); }
       MELODIC.forEach(n => {
         if (!on(n) || !aud(n)) return;
         const d = pat[n][step];
@@ -213,13 +226,54 @@
       });
     }
 
-    /* Sample importado en lugar de la voz sintética. */
-    hit(n, buf, t, v) {
+    /* Número pseudoaleatorio determinista: el mismo proyecto suena igual en cada render. */
+    rand() {
+      this.seed = (Math.imul(this.seed || 12345, 1664525) + 1013904223) >>> 0;
+      return this.seed / 4294967296;
+    }
+
+    /* Sample importado en lugar de la voz sintética: variantes, afinación, envolvente, humanización y corte. */
+    hit(n, sp, t, v) {
+      const main = audio.sample[n];
+      if (!main) return;
+      const list = [main];
+      (sp.alts || []).forEach(a => { const b = audio.altBuf[a.id]; if (b) list.push(b); });
+      let buf = main;
+      if (list.length > 1) {
+        if (sp.mode === 'vel') buf = list[Math.max(0, Math.min(list.length - 1, Math.floor((v - 0.3) / 0.7 * list.length)))];
+        else { this.rr = this.rr || {}; const k = (this.rr[n] || 0); buf = list[k % list.length]; this.rr[n] = k + 1; }
+      }
+      const h = sp.human || 0;
+      if (h > 0) { v *= 1 - h * 0.25 * this.rand(); t += h * 0.006 * this.rand(); }
+      const cents = h > 0 ? (this.rand() * 2 - 1) * h * 25 : 0;
+      const rate = Math.pow(2, (sp.tune || 0) / 12 + cents / 1200);
       const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
-      src.buffer = buf;
-      g.gain.value = v;
+      src.buffer = sp.rev ? reversed(this.ctx, buf) : buf;
+      src.playbackRate.value = rate;
+      const att = (sp.att || 0) / 1000, dec = (sp.dec || 0) / 1000;
+      if (att > 0) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + att); } else g.gain.setValueAtTime(v, t);
+      let end = t + buf.duration / rate;
+      if (dec > 0 && dec < end - t) {
+        g.gain.setValueAtTime(v, Math.max(t + att, t + dec - 0.02));
+        g.gain.linearRampToValueAtTime(0, t + dec);
+        end = t + dec;
+      }
       src.connect(g).connect(this.tg[n]);
+      const grp = sp.choke | 0;
+      if (grp > 0) {
+        this.voices = this.voices || {};
+        const live = (this.voices[grp] || []).filter(x => x.end > t);
+        live.forEach(x => {
+          x.g.gain.cancelScheduledValues(t);
+          x.g.gain.setTargetAtTime(0, t, 0.004);
+          try { x.src.stop(t + 0.04); } catch (e) { /* ya terminó */ }
+        });
+        live.length = 0;
+        live.push({ src, g, end });
+        this.voices[grp] = live;
+      }
       src.start(t);
+      if (dec > 0) src.stop(end + 0.01);
     }
 
     /* Clips de audio largos: arrancan en su compás de inicio (abs = compás absoluto desde 0). */
