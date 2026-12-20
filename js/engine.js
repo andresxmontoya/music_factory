@@ -56,7 +56,15 @@
       this.master = c.createGain();
       this.bus.connect(this.shaper);
       this.shaper.connect(this.comp);
-      this.comp.connect(this.master);
+      // limitador de master: evita recortes al sumar canales y efectos
+      this.lim = c.createDynamicsCompressor();
+      this.lim.threshold.value = o.flat ? 0 : -1.5;
+      this.lim.knee.value = 0;
+      this.lim.ratio.value = o.flat ? 1 : 20;
+      this.lim.attack.value = 0.001;
+      this.lim.release.value = 0.06;
+      this.comp.connect(this.lim);
+      this.lim.connect(this.master);
       this.master.connect(c.destination);
 
       // Bus de música (bajo + lead): aquí actúa el sidechain del bombo
@@ -89,16 +97,29 @@
       this.verbWet.connect(this.comp);
 
       // Una ganancia por pista
+      // Canal por pista: ganancia -> EQ de 3 bandas -> pan -> (medidor) -> bus; envíos a delay y reverb tras el EQ
       this.tg = {};
-      TRACKS.forEach(n => { this.tg[n] = c.createGain(); });
-      DRUMS.forEach(n => this.tg[n].connect(this.bus));
-      MELODIC.forEach(n => this.tg[n].connect(this.music));
-      const clapSend = c.createGain();
-      clapSend.gain.value = 0.3;
-      this.tg.clap.connect(clapSend);
-      clapSend.connect(this.vSend);
-      this.tg.lead.connect(this.dSend);
-      this.tg.lead.connect(this.vSend);
+      this.strip = {};
+      this.meters = {};
+      TRACKS.forEach(n => {
+        const g = (this.tg[n] = c.createGain());
+        const low = c.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 120;
+        const mid = c.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 1000; mid.Q.value = 0.9;
+        const high = c.createBiquadFilter(); high.type = 'highshelf'; high.frequency.value = 6500;
+        const pan = c.createStereoPanner();
+        const sd = c.createGain(), sv = c.createGain();
+        g.connect(low); low.connect(mid); mid.connect(high); high.connect(pan);
+        high.connect(sd); sd.connect(this.dSend);
+        high.connect(sv); sv.connect(this.vSend);
+        pan.connect(MELODIC.includes(n) ? this.music : this.bus);
+        this.strip[n] = { low, mid, high, pan, sd, sv };
+        if (this.live) {
+          const an = c.createAnalyser();
+          an.fftSize = 1024;
+          pan.connect(an);
+          this.meters[n] = an;
+        }
+      });
 
       // Efectos de transición (risers y crash)
       this.fxBus = c.createGain();
@@ -119,9 +140,17 @@
     }
 
     applyState(s) {
+      const anySolo = TRACKS.some(n => s.tracks[n].solo);
       TRACKS.forEach(n => {
-        const t = s.tracks[n];
-        this._set(this.tg[n].gain, t.mute ? 0 : t.vol * TRIM[n]);
+        const t = s.tracks[n], st = this.strip[n];
+        const audible = !t.mute && (!anySolo || t.solo);
+        this._set(this.tg[n].gain, audible ? t.vol * TRIM[n] : 0);
+        this._set(st.low.gain, t.eqLow || 0);
+        this._set(st.mid.gain, t.eqMid || 0);
+        this._set(st.high.gain, t.eqHigh || 0);
+        this._set(st.pan.pan, t.pan || 0);
+        this._set(st.sd.gain, t.sendD || 0);
+        this._set(st.sv.gain, t.sendV || 0);
       });
       const fx = s.fx;
       this._set(this.delayWet.gain, fx.delay * 0.8);

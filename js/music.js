@@ -150,15 +150,19 @@
       bank: [blankPattern(), blankPattern(), blankPattern(), blankPattern()],
       song: { sections: [] },
       tracks: {
-        kick: { vol: 0.95, mute: false },
-        clap: { vol: 0.75, mute: false },
-        hat: { vol: 0.6, mute: false },
-        ohat: { vol: 0.55, mute: false },
-        perc: { vol: 0.6, mute: false },
-        bass: { vol: 0.85, mute: false, wave: 'sawtooth', cutoff: 700, res: 6, decay: 0.22, octave: -2 },
-        lead: { vol: 0.6, mute: false, wave: 'square', cutoff: 2600, res: 3, decay: 0.18, octave: -1 }
+        kick: strip({ vol: 0.95 }),
+        clap: strip({ vol: 0.75, sendV: 0.3 }),
+        hat: strip({ vol: 0.6, pan: 0.2 }),
+        ohat: strip({ vol: 0.55, pan: -0.2 }),
+        perc: strip({ vol: 0.6, pan: 0.3 }),
+        bass: strip({ vol: 0.85, wave: 'sawtooth', cutoff: 700, res: 6, decay: 0.22, octave: -2 }),
+        lead: strip({ vol: 0.6, sendD: 1, sendV: 1, wave: 'square', cutoff: 2600, res: 3, decay: 0.18, octave: -1 })
       }
     };
+  }
+  /* Canal de mezcla por defecto: volumen, mute, solo, pan, EQ de 3 bandas (dB) y envíos a delay/reverb. */
+  function strip(o) {
+    return Object.assign({ vol: 0.7, mute: false, solo: false, pan: 0, eqLow: 0, eqMid: 0, eqHigh: 0, sendD: 0, sendV: 0 }, o);
   }
 
   /* tracks[n].steps / .notes apuntan al patrón que se edita (misma referencia). */
@@ -233,6 +237,18 @@
         dst.vol = numIn(t.vol, 0, 1, dst.vol);
         if (typeof t.mute === 'boolean') dst.mute = t.mute;
       }
+      const mx = (patch.mixer && typeof patch.mixer[n] === 'object' && patch.mixer[n]) || (isObj ? t : null);
+      if (mx) {
+        if (mx !== t) dst.vol = numIn(mx.vol, 0, 1, dst.vol);
+        if (typeof mx.mute === 'boolean') dst.mute = mx.mute;
+        if (typeof mx.solo === 'boolean') dst.solo = mx.solo;
+        dst.pan = numIn(mx.pan, -1, 1, dst.pan);
+        dst.eqLow = numIn(mx.eqLow, -12, 12, dst.eqLow);
+        dst.eqMid = numIn(mx.eqMid, -12, 12, dst.eqMid);
+        dst.eqHigh = numIn(mx.eqHigh, -12, 12, dst.eqHigh);
+        dst.sendD = numIn(mx.sendD, 0, 1, dst.sendD);
+        dst.sendV = numIn(mx.sendV, 0, 1, dst.sendV);
+      }
       if (MELODIC.includes(n)) {
         const syn = (patch.synth && typeof patch.synth[n] === 'object' && patch.synth[n]) || (isObj ? t : null);
         if (syn) {
@@ -281,6 +297,14 @@
   const songSeconds = s => songBars(s) * 16 * (60 / s.bpm / 4);
 
   /* Formato compacto (cadenas de 16 caracteres) para hablar con la IA. */
+  function mixerCompact(s) {
+    const o = {};
+    TRACKS.forEach(n => {
+      const t = s.tracks[n], r = v => +v.toFixed(2);
+      o[n] = { vol: r(t.vol), pan: r(t.pan), eqLow: r(t.eqLow), eqMid: r(t.eqMid), eqHigh: r(t.eqHigh), sendD: r(t.sendD), sendV: r(t.sendV), mute: t.mute, solo: t.solo };
+    });
+    return o;
+  }
   function toCompact(s) {
     const str = a => a.map(v => (v ? 'x' : '.')).join('');
     const nstr = a => a.map(v => (v == null ? '.' : String(v))).join('');
@@ -301,6 +325,7 @@
         drive: +s.fx.drive.toFixed(2), sidechain: +s.fx.sidechain.toFixed(2)
       },
       synth: { bass: syn(s.tracks.bass), lead: syn(s.tracks.lead) },
+      mixer: mixerCompact(s),
       patterns,
       sections: s.song.sections.map(x => ({
         nombre: x.name, bars: x.bars, pattern: LETTERS[x.pattern],
@@ -602,6 +627,26 @@
     return { state, style: STYLES[style].label };
   }
 
+  /* ---------- mezcla local por palabras clave (sin API) ---------- */
+  function localMix(text, base) {
+    const t = String(text || '').toLowerCase();
+    const s = cloneState(base);
+    const T = s.tracks, notes = [];
+    const nudge = (n, k, d, lo, hi) => { T[n][k] = clamp(T[n][k] + d, lo, hi); };
+    const rule = (re, label, fn) => { if (re.test(t)) { fn(); notes.push(label); } };
+    rule(/grave|bajo|sub|pesad|graves|punch|pegada/, 'más graves', () => { nudge('bass', 'eqLow', 3, -12, 12); nudge('kick', 'eqLow', 2, -12, 12); nudge('bass', 'vol', 0.05, 0, 1); });
+    rule(/brillo|brillant|agudo|aire|claridad|bright/, 'más brillo', () => { nudge('hat', 'eqHigh', 3, -12, 12); nudge('ohat', 'eqHigh', 3, -12, 12); nudge('lead', 'eqHigh', 2, -12, 12); });
+    rule(/espacio|espacial|ampli|reverb|atmosf|profund/, 'más espacio', () => { nudge('lead', 'sendV', 0.25, 0, 1); nudge('clap', 'sendV', 0.2, 0, 1); nudge('perc', 'sendV', 0.15, 0, 1); s.fx.reverb = clamp(s.fx.reverb + 0.1, 0, 1); });
+    rule(/ancho|stereo|estéreo|abierto/, 'más ancho', () => { nudge('hat', 'pan', 0.25, -1, 1); nudge('ohat', 'pan', -0.25, -1, 1); nudge('perc', 'pan', 0.2, -1, 1); nudge('lead', 'pan', -0.15, -1, 1); });
+    rule(/limpi|barro|embarr|claro|defin/, 'más limpio', () => { nudge('bass', 'eqMid', -3, -12, 12); nudge('lead', 'eqLow', -4, -12, 12); nudge('kick', 'eqMid', -2, -12, 12); });
+    rule(/seco|menos (reverb|eco|delay)|directo/, 'más seco', () => { TRACKS.forEach(n => { T[n].sendV *= 0.5; T[n].sendD *= 0.5; }); s.fx.reverb *= 0.6; s.fx.delay *= 0.6; });
+    rule(/agresiv|duro|sucio|distors|potente|fuerte/, 'más agresivo', () => { s.fx.drive = clamp(s.fx.drive + 0.2, 0, 1); nudge('lead', 'eqMid', 2, -12, 12); nudge('clap', 'vol', 0.08, 0, 1); });
+    rule(/suave|calid|c[aá]lid|oscur|dark/, 'más cálido', () => { nudge('hat', 'eqHigh', -3, -12, 12); nudge('lead', 'eqHigh', -3, -12, 12); nudge('bass', 'eqLow', 1, -12, 12); });
+    rule(/bombo|kick/, 'más bombo', () => nudge('kick', 'vol', 0.08, 0, 1));
+    if (!notes.length) notes.push('sin cambios: prueba con "más graves", "más brillo", "más espacio", "más ancho", "más limpio"');
+    return { state: bind(s), notes };
+  }
+
   /* ---------- variaciones y edición ---------- */
   function mutate(state, amount) {
     const a = amount == null ? 0.15 : amount;
@@ -636,6 +681,6 @@
     STEPS, ROWS, MAX_BARS, MAX_SECTIONS, LETTERS, NOTE_NAMES, SCALES, DRUMS, MELODIC, TRACKS, LABELS,
     WAVES, WAVE_LABELS, STYLE_LIST, clamp, scaleSemis, midiOf, noteName, defaultState, blankPattern,
     isEmptyPattern, bind, serialize, sanitize, cloneState, songBars, songSeconds, toCompact,
-    generate, randomStyleKey, localGenerate, mutate, clearSlot, copySlot, clone
+    generate, randomStyleKey, localGenerate, localMix, mutate, clearSlot, copySlot, clone
   });
 })(window.MF = window.MF || {});

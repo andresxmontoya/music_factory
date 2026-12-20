@@ -310,3 +310,28 @@ select {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- mezclador ---------- */
+.mixer { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.ch {
+  flex: 1 0 96px; min-width: 96px; display: grid; gap: 8px; justify-items: center; align-content: start;
+  padding: 10px 6px 12px; background: var(--panel-2); border: 1px solid var(--line-2); border-top: 3px solid var(--c, var(--drum));
+  border-radius: 8px;
+}
+.ch.master { --c: #cfd6dd; flex: 0 0 110px; background: #181b1f; }
+.ch .cn { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ch .ms { display: flex; gap: 4px; }
+.ch .ms button {
+  width: 26px; height: 22px; font: 700 11px var(--mono); color: var(--muted);
+  background: #0f1113; border: 1px solid var(--line-2); border-radius: 5px;
+}
+.ch .ms button.on[data-act="mute"] { background: #ef476f; color: #111; border-color: #ef476f; }
+.ch .ms button.on[data-act="solo"] { background: #ffd166; color: #111; border-color: #ffd166; }
+.faderbox { display: flex; gap: 8px; align-items: stretch; height: 132px; }
+.fader { writing-mode: vertical-lr; direction: rtl; width: 22px; height: 100%; accent-color: var(--c, var(--drum)); }
+.meter { width: 8px; background: #0f1113; border-radius: 3px; position: relative; overflow: hidden; border: 1px solid var(--line-2); }
+.meter i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(to top, var(--bass) 0 70%, #ffd166 70% 90%, #ef476f 90%); }
+.knobs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 6px; width: 100%; }
+.knobs label { display: grid; gap: 1px; font: 10px var(--mono); color: var(--muted); text-align: center; }
+.knobs input { width: 100%; min-width: 0; accent-color: var(--c, var(--drum)); }
+.ch .sub { font: 10px var(--mono); color: var(--muted); }

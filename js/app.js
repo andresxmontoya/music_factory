@@ -47,6 +47,7 @@
     setStatus('Deshecho.', '');
   }
   function changed() {
+    paintMixer();
     if (player.engine) player.engine.applyState(state);
     saveSoon();
   }
@@ -66,7 +67,7 @@
         if (b) b.prog.style.width = (((bar * MF.STEPS + step + 1) / (state.song.sections[sec].bars * MF.STEPS)) * 100) + '%';
       }
     },
-    onStart() { setPlayButton(true); drawScope(); },
+    onStart() { setPlayButton(true); drawScope(); drawMeters(); },
     onStop() {
       if (lastStep >= 0) (cols[lastStep] || []).forEach(n => n.classList.remove('now'));
       lastStep = -1;
@@ -74,6 +75,7 @@
       timelineBlocks.forEach(b => { b.el.classList.remove('live'); b.prog.style.width = '0'; });
       paintMasks();
       setPlayButton(false);
+      setTimeout(drawMeters, 50);
     }
   });
 
@@ -225,6 +227,124 @@
     for (let i = 0; i < MF.STEPS; i++) {
       cols[i] = Array.from(seq.querySelectorAll('[data-i="' + i + '"]'));
     }
+  }
+
+  /* ---------- mezclador ---------- */
+  const strips = {};
+  const CH_COLOR = n => (MF.DRUMS.includes(n) ? 'var(--drum)' : n === 'bass' ? 'var(--bass)' : 'var(--lead)');
+  const KNOBS = [
+    ['eqHigh', 'AGU', -12, 12, 0.5], ['eqMid', 'MED', -12, 12, 0.5], ['eqLow', 'GRA', -12, 12, 0.5],
+    ['pan', 'PAN', -1, 1, 0.01], ['sendD', 'DLY', 0, 1, 0.01], ['sendV', 'REV', 0, 1, 0.01]
+  ];
+
+  function buildMixer() {
+    const box = $('#mixer');
+    box.textContent = '';
+    MF.TRACKS.forEach(n => {
+      const ch = el('div', 'ch');
+      ch.dataset.track = n;
+      ch.style.setProperty('--c', CH_COLOR(n));
+      const ms = el('div', 'ms');
+      const m = el('button', null, 'M'); m.type = 'button'; m.dataset.act = 'mute'; m.title = 'Silenciar';
+      const so = el('button', null, 'S'); so.type = 'button'; so.dataset.act = 'solo'; so.title = 'Solo';
+      ms.append(m, so);
+      const fb = el('div', 'faderbox');
+      const f = el('input', 'fader');
+      f.type = 'range'; f.min = 0; f.max = 1; f.step = 0.01; f.dataset.k = 'vol';
+      f.setAttribute('aria-label', 'Volumen de ' + MF.LABELS[n]);
+      const mt = el('div', 'meter'), mi = el('i');
+      mt.append(mi);
+      fb.append(f, mt);
+      const kn = el('div', 'knobs');
+      const inputs = { vol: f };
+      KNOBS.forEach(([k, lab, min, max, step]) => {
+        const l = el('label', null, lab);
+        const r = el('input');
+        r.type = 'range'; r.min = min; r.max = max; r.step = step; r.dataset.k = k;
+        r.setAttribute('aria-label', lab + ' de ' + MF.LABELS[n]);
+        l.append(r);
+        kn.append(l);
+        inputs[k] = r;
+      });
+      ch.append(el('span', 'cn', MF.LABELS[n]), ms, fb, kn);
+      box.append(ch);
+      strips[n] = { el: ch, m, so, mi, inputs };
+    });
+    const mc = el('div', 'ch master');
+    const mf = el('input', 'fader');
+    mf.type = 'range'; mf.min = 0; mf.max = 1; mf.step = 0.01; mf.dataset.k = 'master';
+    mf.setAttribute('aria-label', 'Volumen master');
+    const fb = el('div', 'faderbox'), mt = el('div', 'meter'), mi = el('i');
+    mt.append(mi); fb.append(mf, mt);
+    mc.append(el('span', 'cn', 'Master'), fb, el('span', 'sub', 'limitador −1.5 dB'));
+    box.append(mc);
+    strips.master = { el: mc, mi, inputs: { master: mf } };
+  }
+
+  function paintMixer() {
+    MF.TRACKS.forEach(n => {
+      const t = state.tracks[n], st = strips[n];
+      if (!st) return;
+      Object.keys(st.inputs).forEach(k => { if (document.activeElement !== st.inputs[k]) st.inputs[k].value = t[k]; });
+      st.m.classList.toggle('on', !!t.mute);
+      st.so.classList.toggle('on', !!t.solo);
+    });
+    if (strips.master && document.activeElement !== strips.master.inputs.master) strips.master.inputs.master.value = state.fx.master;
+    MF.TRACKS.forEach(n => { if (rows[n] && document.activeElement !== rows[n].vol) rows[n].vol.value = state.tracks[n].vol; });
+    const fxm = $('#fx-master');
+    if (fxm && document.activeElement !== fxm) fxm.value = state.fx.master;
+  }
+
+  $('#mixer').addEventListener('input', e => {
+    const k = e.target.dataset.k, ch = e.target.closest('.ch');
+    if (!k || !ch) return;
+    if (k === 'master') state.fx.master = +e.target.value;
+    else state.tracks[ch.dataset.track][k] = +e.target.value;
+    changed();
+  });
+  $('#mixer').addEventListener('pointerdown', e => {
+    if (e.target.dataset.k) remember();
+  });
+  $('#mixer').addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'), ch = e.target.closest('.ch');
+    if (!b || !ch || !ch.dataset.track) return;
+    const t = state.tracks[ch.dataset.track];
+    remember();
+    if (b.dataset.act === 'mute') t.mute = !t.mute; else t.solo = !t.solo;
+    paintTrack(ch.dataset.track);
+    changed();
+  });
+  $('#mixer').addEventListener('dblclick', e => {
+    const k = e.target.dataset.k, ch = e.target.closest('.ch');
+    if (!k || !ch || !ch.dataset.track) return; // doble clic: restablece el control
+    const d = MF.defaultState().tracks[ch.dataset.track];
+    state.tracks[ch.dataset.track][k] = d[k];
+    changed();
+  });
+
+  function drawMeters() {
+    if (!player.playing || !player.engine) {
+      Object.keys(strips).forEach(n => { strips[n].mi.style.height = '0'; });
+      $('#lufs').textContent = 'pico —';
+      return;
+    }
+    const peak = an => {
+      const d = new Float32Array(an.fftSize);
+      an.getFloatTimeDomainData(d);
+      let p = 0;
+      for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > p) p = a; }
+      return p;
+    };
+    MF.TRACKS.forEach(n => {
+      const an = player.engine.meters[n];
+      if (an) strips[n].mi.style.height = Math.min(100, peak(an) * 100) + '%';
+    });
+    if (player.engine.analyser) {
+      const p = peak(player.engine.analyser);
+      strips.master.mi.style.height = Math.min(100, p * 100) + '%';
+      $('#lufs').textContent = 'pico ' + (p > 0 ? (20 * Math.log10(p)).toFixed(1) : '−∞') + ' dBFS';
+    }
+    requestAnimationFrame(drawMeters);
   }
 
   /* Cutoff en escala logarítmica: slider 0..100 <-> 60..9000 Hz */
@@ -582,7 +702,7 @@
   $('#btn-play').addEventListener('click', () => player.toggle());
   $('#btn-mutate').addEventListener('click', () => { replaceState(MF.mutate(state, 0.18)); setStatus('Patrón ' + MF.LETTERS[state.slot] + ' mutado.', ''); });
   $('#btn-random').addEventListener('click', () => {
-    const kind = currentKind();
+    const kind = styleKind();
     replaceState(MF.generate(MF.randomStyleKey(), state, kind));
     selSec = 0;
     paintSong();
@@ -612,12 +732,15 @@
     return r ? r.value : 'song';
   }
 
+  // Los estilos rápidos crean música: con "Solo la mezcla" generan una canción completa.
+  function styleKind() { const k = currentKind(); return k === 'mix' ? 'song' : k; }
+
   function buildChips() {
     MF.STYLE_LIST.forEach(st => {
       const b = el('button', 'chip', st.label);
       b.type = 'button';
       b.addEventListener('click', () => {
-        const kind = currentKind();
+        const kind = styleKind();
         replaceState(MF.generate(st.key, state, kind));
         selSec = 0;
         paintSong();
@@ -629,6 +752,9 @@
 
   /* Respuesta de Claude -> estado. Con kind 'pattern' solo se toma patterns.A y va al patrón en edición. */
   function applyAi(patch, kind) {
+    if (kind === 'mix') {
+      return MF.sanitize({ mixer: patch.mixer, fx: patch.fx, synth: patch.synth, mode: state.mode }, state);
+    }
     if (kind === 'pattern') {
       const L = MF.LETTERS[state.slot];
       const p = patch.patterns && (patch.patterns.A || patch.patterns[L]);
@@ -652,16 +778,27 @@
     const kind = currentKind();
     btn.disabled = true;
     try {
+      if (kind === 'mix' && !MF.ai.hasKey()) {
+        const r = MF.localMix(text, state);
+        replaceState(r.state);
+        setStatus('Mezcla local: ' + r.notes.join(', ') + '. Con una API key, Claude mezcla a medida.', 'ok');
+        return;
+      }
       if (MF.ai.hasKey()) {
         setStatus('Claude está componiendo…', 'busy');
         try {
           const patch = await MF.ai.ask(text, state, kind);
           replaceState(applyAi(patch, kind));
-          selSec = 0;
-          paintSong();
-          setStatus('Listo: ' + state.name + ' · compuesto por Claude.', 'ok');
+          if (kind !== 'mix') { selSec = 0; paintSong(); }
+          setStatus(kind === 'mix' ? 'Mezcla ajustada por Claude.' : 'Listo: ' + state.name + ' · compuesto por Claude.', 'ok');
           return;
         } catch (err) {
+          if (kind === 'mix') {
+            const r = MF.localMix(text, state);
+            replaceState(r.state);
+            setStatus('No pude hablar con Claude (' + err.message + '). Mezcla local: ' + r.notes.join(', ') + '.', 'error');
+            return;
+          }
           const local = MF.localGenerate(text, state, kind);
           replaceState(local.state);
           selSec = 0;
@@ -785,6 +922,7 @@
   /* ---------- arranque ---------- */
   fillSelects();
   build();
+  buildMixer();
   buildSlots();
   buildChips();
   $('#api-model').value = MF.ai.getModel();

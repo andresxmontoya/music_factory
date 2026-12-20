@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Music Factory — estudio de canciones con IA</title>
+<meta name="claude:search" content="Electronic music studio in the browser. Type an idea or pick a style and it composes a whole song with four patterns and a section timeline (intro, build, drop, breakdown, outro). Dark sequencer UI with step grids and piano rolls. Similar to a drum machine or beat maker.">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -35,6 +36,7 @@
       <div class="kind" role="radiogroup" aria-label="Qué generar">
         <label><input type="radio" name="kind" value="song" checked> Canción completa</label>
         <label><input type="radio" name="kind" value="pattern"> Solo un patrón</label>
+        <label><input type="radio" name="kind" value="mix"> Solo la mezcla</label>
       </div>
       <div class="chips" id="chips" role="group" aria-label="Estilos rápidos"></div>
     </div>
@@ -152,6 +154,15 @@
       <span class="hint">Cada sección de la canción elige cuál de los cuatro patrones suena.</span>
     </div>
     <div class="seqscroll"><div id="seq" class="seq"></div></div>
+  </section>
+
+  <section class="panel mixpanel" aria-labelledby="mix-title">
+    <div class="songhead">
+      <h2 id="mix-title">Mezclador</h2>
+      <span class="hint">Pide a la IA "Solo la mezcla": "más graves", "más ancho", "bajo más limpio"…</span>
+      <span id="lufs" class="song-info" title="Pico del master">pico —</span>
+    </div>
+    <div id="mixer" class="mixer"></div>
   </section>
 
   <section class="panel fxpanel" aria-label="Efectos y exportación">

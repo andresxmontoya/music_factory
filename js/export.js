@@ -69,8 +69,10 @@
   }
 
   /* Mezcla + un WAV por pista (sin compresión de master). onProgress(texto) opcional. */
-  async function renderStems(state, bars, onProgress) {
+  async function renderStems(live, bars, onProgress) {
     const say = onProgress || (() => {});
+    const state = MF.cloneState(live); // el solo no debe dejar pistas en silencio en los stems
+    MF.TRACKS.forEach(n => { state.tracks[n].solo = false; });
     const pl = MF.plan(state, bars);
     const names = MF.TRACKS.filter(n => !state.tracks[n].mute && hasHits(pl, n));
     if (pl.some(b => b.sec && (b.sec.crash || b.sec.riser || b.sec.fill))) names.push('fx');

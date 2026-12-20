@@ -31,6 +31,7 @@
     '    "bass": { "wave": "sawtooth|square|triangle|sine", "cutoff": 80-8000, "res": 0-18, "decay": 0.05-0.8, "octave": -3 a 1 },',
     '    "lead": { mismo formato }',
     '  },',
+    '  "mixer": { "kick|clap|hat|ohat|perc|bass|lead": { "vol": 0-1, "pan": -1 a 1, "eqLow": -12 a 12, "eqMid": -12 a 12, "eqHigh": -12 a 12 (dB), "sendD": 0-1 (envío a delay), "sendV": 0-1 (envío a reverb), "mute": bool, "solo": bool } },',
     '  "patterns": {',
     '    "A": { "kick": "16 caracteres: x = golpe, . = silencio", "clap": "...", "hat": "...", "ohat": "...", "perc": "...",',
     '           "bass": "16 caracteres: dígito 0-7 = grado de la escala (0 tónica, 7 octava), . = silencio", "lead": "..." },',
@@ -51,10 +52,14 @@
     '- "riser": true pone un barrido ascendente en los 2 últimos compases de la sección. "fill": true añade un redoble de clap en el último compás. "crash": true marca la entrada de la sección con un platillo. Úsalos antes y en los drops.',
     '- El bajo deja espacio al bombo, el lead no compite con el bajo y el hi-hat abierto va a contratiempo. Un bajo ácido usa res alto (10-17), cutoff bajo (250-600) y notas en muchos pasos; un lead ambiental usa decay largo y reverb alto.',
     '',
+    'Mezcla: bombo y bajo centrados; hi-hats y percusión repartidos en el panorama; recorta graves del lead y de los hats (eqLow negativo) para dejar sitio al bajo; no subas varias pistas a la vez a 1.0; los envíos de reverb son para clap, percusión y lead, no para bombo ni bajo.',
+    '',
     'Si recibes la canción actual y la petición es un ajuste ("más oscuro", "quita el lead del drop", "alarga el outro", "más rápido"), modifica esa canción en vez de empezar de cero. Devuelve siempre la canción completa.'
   ].join('\n');
 
   const PATTERN_ONLY = '\n\nEsta vez el usuario solo quiere UN patrón: ponlo en "patterns.A", deja B, C y D con todo en silencio ("................") y devuelve "sections" como lista vacía.';
+
+  const MIX_ONLY = '\n\nEsta vez el usuario solo quiere ajustar la MEZCLA y el sonido: devuelve únicamente "mixer", "fx" y "synth" con los valores nuevos (completos, partiendo de los actuales) y no incluyas patrones ni secciones.';
 
   function extractJson(text) {
     const a = text.indexOf('{'), b = text.lastIndexOf('}');
@@ -62,12 +67,12 @@
     return JSON.parse(text.slice(a, b + 1));
   }
 
-  /* kind: 'song' (canción completa) o 'pattern' (un patrón) */
+  /* kind: 'song' (canción completa), 'pattern' (un patrón) o 'mix' (solo mezcla y sonido) */
   async function ask(request, state, kind, signal) {
     const key = store.get(KEY);
     if (!key) throw new Error('Falta la API key.');
     const user = 'Petición: ' + request + '\n\nCanción actual:\n' + JSON.stringify(MF.toCompact(state)) +
-      (kind === 'pattern' ? PATTERN_ONLY : '');
+      (kind === 'pattern' ? PATTERN_ONLY : kind === 'mix' ? MIX_ONLY : '');
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       signal,
