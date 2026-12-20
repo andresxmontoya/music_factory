@@ -12,7 +12,7 @@
 
   /* ---------- estado, historial y guardado ---------- */
   const SAVE_KEY = 'mf.state';
-  let state = loadSaved() || MF.generate('techno', MF.defaultState());
+  let state = loadSaved() || MF.generate('techno', MF.defaultState(), 'song');
   const history = [];
 
   function loadSaved() {
@@ -25,11 +25,11 @@
   function saveSoon() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) { /* sin almacenamiento */ }
+      try { localStorage.setItem(SAVE_KEY, JSON.stringify(MF.serialize(state))); } catch (e) { /* sin almacenamiento */ }
     }, 400);
   }
   function remember() {
-    history.push(MF.clone(state));
+    history.push(MF.cloneState(state));
     if (history.length > 30) history.shift();
   }
   function replaceState(next) {
@@ -54,19 +54,40 @@
   /* ---------- reproductor ---------- */
   const cols = [];
   let lastStep = -1;
+  let liveSec = -1;
   const player = new MF.Player(state, {
-    onStep(step) {
+    onStep(step, sec, bar) {
       if (lastStep >= 0) (cols[lastStep] || []).forEach(n => n.classList.remove('now'));
       (cols[step] || []).forEach(n => n.classList.add('now'));
       lastStep = step;
+      if (sec >= 0) {
+        if (sec !== liveSec) followSection(sec);
+        const b = timelineBlocks[sec];
+        if (b) b.prog.style.width = (((bar * MF.STEPS + step + 1) / (state.song.sections[sec].bars * MF.STEPS)) * 100) + '%';
+      }
     },
     onStart() { setPlayButton(true); drawScope(); },
     onStop() {
       if (lastStep >= 0) (cols[lastStep] || []).forEach(n => n.classList.remove('now'));
       lastStep = -1;
+      liveSec = -1;
+      timelineBlocks.forEach(b => { b.el.classList.remove('live'); b.prog.style.width = '0'; });
+      paintMasks();
       setPlayButton(false);
     }
   });
+
+  /* Al cambiar de sección en vivo: marca el bloque y muestra su patrón en el secuenciador. */
+  function followSection(sec) {
+    liveSec = sec;
+    timelineBlocks.forEach((b, i) => {
+      b.el.classList.toggle('live', i === sec);
+      if (i !== sec) b.prog.style.width = '0';
+    });
+    const pat = state.song.sections[sec].pattern;
+    if (pat !== state.slot) { state.slot = pat; MF.bind(state); paintSlots(); MF.TRACKS.forEach(paintTrack); }
+    paintMasks();
+  }
 
   function setPlayButton(on) {
     const b = $('#btn-play');
@@ -230,6 +251,229 @@
     }
   }
 
+  /* Pistas apagadas en la sección que se está viendo (la que suena o la seleccionada). */
+  function viewSection() {
+    if (state.mode !== 'song') return null;
+    const i = player.playing && liveSec >= 0 ? liveSec : selSec;
+    const sec = state.song.sections[i];
+    return sec && sec.pattern === state.slot ? sec : null;
+  }
+  function paintMasks() {
+    const sec = viewSection();
+    MF.TRACKS.forEach(n => rows[n].el.classList.toggle('off', !!sec && sec.layers[n] === false));
+  }
+
+  function paintSlots() {
+    const box = $('#slots');
+    Array.from(box.children).forEach((b, i) => {
+      b.classList.toggle('on', i === state.slot);
+      b.classList.toggle('has', !MF.isEmptyPattern(state.bank[i]));
+      b.setAttribute('aria-pressed', i === state.slot ? 'true' : 'false');
+    });
+  }
+
+  /* ---------- canción: línea de tiempo y editor de sección ---------- */
+  let selSec = 0;
+  let timelineBlocks = [];
+
+  function paintSong() {
+    const secs = state.song.sections;
+    if (selSec >= secs.length) selSec = Math.max(0, secs.length - 1);
+    $('#mode-loop').setAttribute('aria-pressed', state.mode === 'loop' ? 'true' : 'false');
+    $('#mode-song').setAttribute('aria-pressed', state.mode === 'song' ? 'true' : 'false');
+    $('#mode-loop').classList.toggle('on', state.mode === 'loop');
+    $('#mode-song').classList.toggle('on', state.mode === 'song');
+    $('#repeat').checked = !!state.repeat;
+    const total = MF.songBars(state);
+    $('#song-info').textContent = secs.length
+      ? secs.length + ' secciones · ' + total + ' compases · ' + fmtTime(MF.songSeconds(state))
+      : 'sin secciones';
+    $('#song-empty').hidden = secs.length > 0;
+    $('#sec-editor').hidden = secs.length === 0;
+
+    const tl = $('#timeline');
+    tl.textContent = '';
+    timelineBlocks = secs.map((sec, i) => {
+      const b = el('button', 'block pat-' + sec.pattern + (i === selSec ? ' sel' : ''));
+      b.type = 'button';
+      b.setAttribute('role', 'listitem');
+      b.style.setProperty('--bars', sec.bars);
+      b.dataset.i = i;
+      const t = el('span', 'bt', MF.LETTERS[sec.pattern]);
+      b.append(t, el('span', 'bn', sec.name), el('span', 'bb', sec.bars + ' c.'));
+      const prog = el('span', 'prog');
+      b.append(prog);
+      tl.append(b);
+      return { el: b, prog };
+    });
+    if (player.playing && liveSec >= 0 && timelineBlocks[liveSec]) timelineBlocks[liveSec].el.classList.add('live');
+    paintEditor();
+  }
+
+  function fmtTime(sec) {
+    const m = Math.floor(sec / 60), s = Math.round(sec % 60);
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  function paintEditor() {
+    const sec = state.song.sections[selSec];
+    if (!sec) return;
+    $('#sec-name').value = sec.name;
+    const bars = $('#sec-bars');
+    if (!Array.from(bars.options).some(o => +o.value === sec.bars)) {
+      const o = el('option', null, String(sec.bars));
+      const after = Array.from(bars.options).find(x => +x.value > sec.bars);
+      bars.insertBefore(o, after || null);
+    }
+    bars.value = sec.bars;
+    $('#sec-pattern').value = sec.pattern;
+    $('#sec-crash').checked = sec.crash;
+    $('#sec-riser').checked = sec.riser;
+    $('#sec-fill').checked = sec.fill;
+    const box = $('#sec-layers');
+    if (!box.children.length) {
+      MF.TRACKS.forEach(n => {
+        const b = el('button', 'layer', MF.LABELS[n]);
+        b.type = 'button';
+        b.dataset.layer = n;
+        b.style.setProperty('--c', MF.DRUMS.includes(n) ? 'var(--drum)' : (n === 'bass' ? 'var(--bass)' : 'var(--lead)'));
+        box.append(b);
+      });
+    }
+    Array.from(box.children).forEach(b => b.setAttribute('aria-pressed', sec.layers[b.dataset.layer] !== false ? 'true' : 'false'));
+  }
+
+  function secEdit(fn) {
+    const sec = state.song.sections[selSec];
+    if (!sec) return;
+    remember();
+    fn(sec);
+    paintSong();
+    paintMasks();
+    changed();
+  }
+
+  function selectSection(i) {
+    selSec = i;
+    const sec = state.song.sections[i];
+    if (sec && !player.playing && sec.pattern !== state.slot) {
+      state.slot = sec.pattern;
+      MF.bind(state);
+      paintSlots();
+      MF.TRACKS.forEach(paintTrack);
+    }
+    paintSong();
+    paintMasks();
+  }
+
+  $('#timeline').addEventListener('click', e => {
+    const b = e.target.closest('.block');
+    if (b) selectSection(+b.dataset.i);
+  });
+  $('#timeline').addEventListener('dblclick', e => {
+    const b = e.target.closest('.block');
+    if (b) playFrom(+b.dataset.i);
+  });
+
+  function playFrom(i) {
+    if (player.playing) player.stop();
+    state.mode = 'song';
+    paintSong();
+    player.start({ sec: i });
+  }
+
+  $('#sec-name').addEventListener('change', e => secEdit(s => { s.name = e.target.value.trim().slice(0, 24) || s.name; }));
+  $('#sec-bars').addEventListener('change', e => secEdit(s => {
+    const others = MF.songBars(state) - s.bars;
+    s.bars = Math.max(1, Math.min(+e.target.value, MF.MAX_BARS - others));
+  }));
+  $('#sec-pattern').addEventListener('change', e => {
+    secEdit(s => { s.pattern = +e.target.value; });
+    selectSection(selSec);
+  });
+  $('#sec-crash').addEventListener('change', e => secEdit(s => { s.crash = e.target.checked; }));
+  $('#sec-riser').addEventListener('change', e => secEdit(s => { s.riser = e.target.checked; }));
+  $('#sec-fill').addEventListener('change', e => secEdit(s => { s.fill = e.target.checked; }));
+  $('#sec-layers').addEventListener('click', e => {
+    const b = e.target.closest('.layer');
+    if (b) secEdit(s => { s.layers[b.dataset.layer] = s.layers[b.dataset.layer] === false; });
+  });
+  $('#sec-left').addEventListener('click', () => {
+    const a = state.song.sections;
+    if (selSec > 0) { remember(); [a[selSec - 1], a[selSec]] = [a[selSec], a[selSec - 1]]; selSec--; paintSong(); changed(); }
+  });
+  $('#sec-right').addEventListener('click', () => {
+    const a = state.song.sections;
+    if (selSec < a.length - 1) { remember(); [a[selSec + 1], a[selSec]] = [a[selSec], a[selSec + 1]]; selSec++; paintSong(); changed(); }
+  });
+  $('#sec-dup').addEventListener('click', () => {
+    const a = state.song.sections, s = a[selSec];
+    if (!s || a.length >= MF.MAX_SECTIONS || MF.songBars(state) + s.bars > MF.MAX_BARS) {
+      setStatus('No caben más compases (máximo ' + MF.MAX_BARS + ').', 'error');
+      return;
+    }
+    remember();
+    a.splice(selSec + 1, 0, MF.clone(s));
+    selSec++;
+    paintSong(); changed();
+  });
+  $('#sec-del').addEventListener('click', () => {
+    const a = state.song.sections;
+    if (!a.length) return;
+    remember();
+    a.splice(selSec, 1);
+    if (!a.length) state.mode = 'loop';
+    paintSong(); paintMasks(); changed();
+  });
+  $('#sec-add').addEventListener('click', () => {
+    const a = state.song.sections;
+    const bars = Math.min(8, MF.MAX_BARS - MF.songBars(state));
+    if (a.length >= MF.MAX_SECTIONS || bars < 1) { setStatus('No caben más secciones (máximo ' + MF.MAX_BARS + ' compases).', 'error'); return; }
+    remember();
+    const layers = {};
+    MF.TRACKS.forEach(n => { layers[n] = true; });
+    a.push({ name: 'Sección ' + (a.length + 1), bars, pattern: state.slot, layers, crash: false, riser: false, fill: false });
+    selSec = a.length - 1;
+    paintSong(); changed();
+  });
+  $('#sec-play').addEventListener('click', () => playFrom(selSec));
+
+  $('#mode-loop').addEventListener('click', () => setMode('loop'));
+  $('#mode-song').addEventListener('click', () => {
+    if (!state.song.sections.length) { setStatus('Primero crea una canción: pídesela a la IA o añade secciones.', 'error'); return; }
+    setMode('song');
+  });
+  function setMode(m) {
+    state.mode = m;
+    paintSong(); paintMasks(); changed();
+  }
+  $('#repeat').addEventListener('change', e => { state.repeat = e.target.checked; changed(); });
+
+  /* ---------- patrones A–D ---------- */
+  function buildSlots() {
+    MF.LETTERS.forEach((L, i) => {
+      const b = el('button', 'seg-btn', L);
+      b.type = 'button';
+      b.title = 'Editar el patrón ' + L;
+      b.addEventListener('click', () => {
+        state.slot = i;
+        MF.bind(state);
+        paintSlots();
+        MF.TRACKS.forEach(paintTrack);
+        paintMasks();
+        changed();
+      });
+      $('#slots').append(b);
+    });
+  }
+  $('#copy-to').addEventListener('change', e => {
+    const to = e.target.value;
+    e.target.value = '';
+    if (to === '') return;
+    replaceState(MF.copySlot(state, +to));
+    setStatus('Patrón ' + MF.LETTERS[state.slot] + ' copiado a ' + MF.LETTERS[+to] + '.', '');
+  });
+
   function sync() {
     $('#bpm').value = state.bpm;
     $('#bpm-out').textContent = state.bpm;
@@ -239,6 +483,8 @@
     $('#scale').value = state.scale;
     ['delay', 'reverb', 'drive', 'sidechain', 'master'].forEach(k => { $('#fx-' + k).value = state.fx[k]; });
     $('#pattern-name').textContent = state.name;
+    paintSlots();
+    paintSong();
     MF.TRACKS.forEach(n => {
       const r = rows[n], tr = state.tracks[n];
       r.vol.value = tr.vol;
@@ -251,6 +497,7 @@
       }
       paintTrack(n);
     });
+    paintMasks();
     changed();
   }
 
@@ -333,16 +580,17 @@
   });
 
   $('#btn-play').addEventListener('click', () => player.toggle());
-  $('#btn-mutate').addEventListener('click', () => { replaceState(MF.mutate(state, 0.18)); setStatus('Patrón mutado.', ''); });
+  $('#btn-mutate').addEventListener('click', () => { replaceState(MF.mutate(state, 0.18)); setStatus('Patrón ' + MF.LETTERS[state.slot] + ' mutado.', ''); });
   $('#btn-random').addEventListener('click', () => {
-    replaceState(MF.generate(MF.randomStyleKey(), state));
-    setStatus('Nuevo patrón al azar: ' + state.name + '.', '');
+    const kind = currentKind();
+    replaceState(MF.generate(MF.randomStyleKey(), state, kind));
+    selSec = 0;
+    paintSong();
+    setStatus((kind === 'song' ? 'Nueva canción al azar: ' : 'Nuevo patrón al azar: ') + state.name + '.', '');
   });
   $('#btn-clear').addEventListener('click', () => {
-    const fresh = MF.defaultState();
-    ['bpm', 'swing', 'root', 'scale', 'fx'].forEach(k => { fresh[k] = MF.clone(state[k]); });
-    replaceState(fresh);
-    setStatus('Patrones limpios.', '');
+    replaceState(MF.clearSlot(state));
+    setStatus('Patrón ' + MF.LETTERS[state.slot] + ' vaciado.', '');
   });
   $('#btn-undo').addEventListener('click', undo);
 
@@ -359,16 +607,36 @@
     s.className = 'status' + (kind ? ' ' + kind : '');
   }
 
+  function currentKind() {
+    const r = document.querySelector('input[name="kind"]:checked');
+    return r ? r.value : 'song';
+  }
+
   function buildChips() {
     MF.STYLE_LIST.forEach(st => {
       const b = el('button', 'chip', st.label);
       b.type = 'button';
       b.addEventListener('click', () => {
-        replaceState(MF.generate(st.key, state));
-        setStatus('Patrón de ' + st.label + ' generado localmente.', '');
+        const kind = currentKind();
+        replaceState(MF.generate(st.key, state, kind));
+        selSec = 0;
+        paintSong();
+        setStatus((kind === 'song' ? 'Canción de ' : 'Patrón de ') + st.label + ' generado localmente.', '');
       });
       $('#chips').append(b);
     });
+  }
+
+  /* Respuesta de Claude -> estado. Con kind 'pattern' solo se toma patterns.A y va al patrón en edición. */
+  function applyAi(patch, kind) {
+    if (kind === 'pattern') {
+      const L = MF.LETTERS[state.slot];
+      const p = patch.patterns && (patch.patterns.A || patch.patterns[L]);
+      const one = Object.assign({}, patch, { patterns: p ? { [L]: p } : {}, mode: state.mode });
+      delete one.sections; delete one.song; delete one.bank;
+      return MF.sanitize(one, state);
+    }
+    return MF.sanitize(patch, state);
   }
 
   function refreshKeyState() {
@@ -381,24 +649,31 @@
     const text = $('#prompt').value.trim();
     if (!text) { setStatus('Escribe qué música quieres, o elige un estilo rápido.', 'error'); return; }
     const btn = $('#btn-generate');
+    const kind = currentKind();
     btn.disabled = true;
     try {
       if (MF.ai.hasKey()) {
         setStatus('Claude está componiendo…', 'busy');
         try {
-          const patch = await MF.ai.ask(text, state);
-          replaceState(MF.sanitize(patch, state));
+          const patch = await MF.ai.ask(text, state, kind);
+          replaceState(applyAi(patch, kind));
+          selSec = 0;
+          paintSong();
           setStatus('Listo: ' + state.name + ' · compuesto por Claude.', 'ok');
           return;
         } catch (err) {
-          const local = MF.localGenerate(text, state);
+          const local = MF.localGenerate(text, state, kind);
           replaceState(local.state);
+          selSec = 0;
+          paintSong();
           setStatus('No pude hablar con Claude (' + err.message + '). Usé el generador local: ' + local.style + '.', 'error');
           return;
         }
       }
-      const local = MF.localGenerate(text, state);
+      const local = MF.localGenerate(text, state, kind);
       replaceState(local.state);
+      selSec = 0;
+      paintSong();
       setStatus('Generador local (sin API key): interpreté "' + local.style + '". Conecta una clave para que Claude componga a medida.', 'ok');
     } finally {
       btn.disabled = false;
@@ -430,23 +705,44 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
-  $('#btn-export').addEventListener('click', async () => {
-    const btn = $('#btn-export'), bars = +$('#bars').value;
-    btn.disabled = true;
-    setStatus('Renderizando ' + bars + ' compases…', 'busy');
+  function exportInfo() {
+    const song = state.mode === 'song' && state.song.sections.length > 0;
+    const bars = song ? MF.songBars(state) : +$('#bars').value;
+    const base = (state.name || 'cancion').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'cancion';
+    return { song, bars, base: 'music_factory_' + base + '_' + state.bpm + 'bpm' };
+  }
+
+  async function runExport(btnId, label, work) {
+    const btn = $(btnId), info = exportInfo();
+    document.querySelectorAll('.exportbar .btn').forEach(b => { b.disabled = true; });
+    setStatus(label + ' (' + info.bars + ' compases)…', 'busy');
     try {
-      const blob = await MF.renderWav(state, bars);
-      download('music_factory_' + state.bpm + 'bpm_' + bars + 'c.wav', blob);
-      setStatus('WAV exportado (' + bars + ' compases a ' + state.bpm + ' bpm).', 'ok');
+      await work(info);
     } catch (err) {
       setStatus('No se pudo exportar: ' + err.message, 'error');
     } finally {
-      btn.disabled = false;
+      document.querySelectorAll('.exportbar .btn').forEach(b => { b.disabled = false; });
+      btn.blur();
     }
-  });
+  }
+
+  $('#btn-export').addEventListener('click', () => runExport('#btn-export', 'Renderizando la mezcla', async info => {
+    download(info.base + '.wav', await MF.renderWav(state, info.bars));
+    setStatus('WAV exportado: ' + (info.song ? 'canción completa' : 'bucle') + ' de ' + info.bars + ' compases a ' + state.bpm + ' bpm.', 'ok');
+  }));
+  $('#btn-stems').addEventListener('click', () => runExport('#btn-stems', 'Renderizando stems', async info => {
+    const blob = await MF.renderStems(state, info.bars, t => setStatus(t + '…', 'busy'));
+    download(info.base + '_stems.zip', blob);
+    setStatus('Stems exportados en un ZIP: mezcla y una pista por instrumento, alineadas desde el compás 1.', 'ok');
+  }));
+  $('#btn-midi').addEventListener('click', () => runExport('#btn-midi', 'Generando MIDI', async info => {
+    download(info.base + '.mid', MF.exportMidi(state, info.bars));
+    setStatus('MIDI exportado: una pista por instrumento (batería en el canal 10).', 'ok');
+  }));
 
   $('#btn-save').addEventListener('click', () => {
-    download('music_factory_patron.json', new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+    download('music_factory_proyecto.json', new Blob([JSON.stringify(MF.serialize(state), null, 2)], { type: 'application/json' }));
   });
   $('#btn-load').addEventListener('click', () => $('#file-load').click());
   $('#file-load').addEventListener('change', async e => {
@@ -455,9 +751,11 @@
     if (!f) return;
     try {
       replaceState(MF.sanitize(JSON.parse(await f.text()), MF.defaultState()));
-      setStatus('Patrón cargado: ' + state.name + '.', 'ok');
+      selSec = 0;
+      paintSong();
+      setStatus('Proyecto cargado: ' + state.name + '.', 'ok');
     } catch (err) {
-      setStatus('El archivo no es un patrón válido.', 'error');
+      setStatus('El archivo no es un proyecto válido.', 'error');
     }
   });
 
@@ -487,6 +785,7 @@
   /* ---------- arranque ---------- */
   fillSelects();
   build();
+  buildSlots();
   buildChips();
   $('#api-model').value = MF.ai.getModel();
   refreshKeyState();
@@ -494,5 +793,5 @@
   flatLine();
   setStatus('Escribe una idea y pulsa Generar, o elige un estilo. Después, Espacio para reproducir.', '');
 
-  MF.app = { state, player };
+  MF.app = { state, player, replaceState, sync, paintSong };
 })(window.MF);

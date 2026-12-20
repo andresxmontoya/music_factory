@@ -1,5 +1,5 @@
 /* Music Factory — motor de audio (Web Audio API) y secuenciador.
- * El mismo Engine suena en vivo (AudioContext) o se renderiza a WAV (OfflineAudioContext). */
+ * El mismo Engine suena en vivo (AudioContext) o se renderiza sin conexión (OfflineAudioContext). */
 (function (MF) {
   'use strict';
 
@@ -31,9 +31,13 @@
   }
 
   class Engine {
+    /* opts: live (AudioContext en vivo), only (renderiza solo esa pista; 'fx' = risers y crash),
+     *       flat (sin compresión de master, para stems) */
     constructor(ctx, opts) {
+      const o = opts || {};
       const c = (this.ctx = ctx);
-      this.live = !!(opts && opts.live);
+      this.live = !!o.live;
+      this.only = o.only || null;
       this.noiseBuf = makeNoise(c);
       this.driveAmt = -1;
       this.tempo = 0;
@@ -44,9 +48,9 @@
       this.shaper = c.createWaveShaper();
       this.shaper.oversample = '2x';
       this.comp = c.createDynamicsCompressor();
-      this.comp.threshold.value = -14;
+      this.comp.threshold.value = o.flat ? 0 : -14;
       this.comp.knee.value = 10;
-      this.comp.ratio.value = 4;
+      this.comp.ratio.value = o.flat ? 1 : 4;
       this.comp.attack.value = 0.005;
       this.comp.release.value = 0.15;
       this.master = c.createGain();
@@ -96,6 +100,12 @@
       this.tg.lead.connect(this.dSend);
       this.tg.lead.connect(this.vSend);
 
+      // Efectos de transición (risers y crash)
+      this.fxBus = c.createGain();
+      this.fxBus.gain.value = 0.7;
+      this.fxBus.connect(this.bus);
+      this.fxBus.connect(this.vSend);
+
       if (this.live) {
         this.analyser = c.createAnalyser();
         this.analyser.fftSize = 1024;
@@ -128,23 +138,40 @@
       }
     }
 
-    /* Dispara todo lo que suena en el paso `step` en el instante `t`. */
-    triggerStep(s, step, t, stepDur) {
+    /* Dispara lo que suena en el paso `step`, en el instante `t`.
+     * pat: patrón (bank[i]); mask: qué pistas están activas en la sección (o null = todas). */
+    triggerStep(s, step, t, stepDur, pat, mask) {
       const T = s.tracks;
-      if (T.kick.steps[step] && !T.kick.mute) { this.kick(t, 1); this.duck(t, this.sc); }
-      if (T.clap.steps[step] && !T.clap.mute) this.clap(t, 0.9);
-      if (T.hat.steps[step] && !T.hat.mute) this.hat(t, step % 4 === 2 ? 0.9 : (step % 2 ? 0.45 : 0.65));
-      if (T.ohat.steps[step] && !T.ohat.mute) this.ohat(t, 0.8);
-      if (T.perc.steps[step] && !T.perc.mute) this.perc(t, 0.8, step);
+      pat = pat || s.bank[s.slot];
+      const on = n => !T[n].mute && (!mask || mask[n] !== false);
+      const aud = n => !this.only || this.only === n;
+
+      if (pat.kick[step] && on('kick')) {
+        if (aud('kick')) this.kick(t, 1);
+        this.duck(t, this.sc); // el sidechain actúa aunque se renderice otra pista
+      }
+      if (pat.clap[step] && on('clap') && aud('clap')) this.clap(t, 0.9);
+      if (pat.hat[step] && on('hat') && aud('hat')) this.hat(t, step % 4 === 2 ? 0.9 : (step % 2 ? 0.45 : 0.65));
+      if (pat.ohat[step] && on('ohat') && aud('ohat')) this.ohat(t, 0.8);
+      if (pat.perc[step] && on('perc') && aud('perc')) this.perc(t, 0.8, step);
       MELODIC.forEach(n => {
-        const tr = T[n];
-        if (tr.mute) return;
-        const d = tr.notes[step];
+        if (!on(n) || !aud(n)) return;
+        const d = pat[n][step];
         if (d == null) return;
         let len = 1;
-        while (len < 16 && tr.notes[(step + len) % 16] == null) len++;
-        this[n](t, MF.midiOf(s, tr, d), len * stepDur, tr, 0.9);
+        while (len < 16 && pat[n][(step + len) % 16] == null) len++;
+        this[n](t, MF.midiOf(s, T[n], d), len * stepDur, T[n], 0.9);
       });
+    }
+
+    /* Transiciones de sección: crash al entrar, riser en los 2 últimos compases, redoble al final. */
+    special(sec, bar, step, t, stepDur) {
+      if (!sec || (this.only && this.only !== 'fx')) return;
+      if (step === 0 && bar === 0 && sec.crash) this.crash(t);
+      if (sec.riser && step === 0 && bar === Math.max(0, sec.bars - 2)) {
+        this.riser(t, Math.min(2, sec.bars) * 16 * stepDur);
+      }
+      if (sec.fill && bar === sec.bars - 1 && step >= 12) this.clap(t, 0.45 + (step - 12) * 0.17);
     }
 
     duck(t, amt) {
@@ -260,6 +287,34 @@
       });
       lp.connect(g).connect(this.tg.lead);
     }
+
+    /* ----- efectos de transición ----- */
+    crash(t) {
+      const c = this.ctx, n = this.noise(t, 1.8), hp = c.createBiquadFilter(), g = c.createGain();
+      hp.type = 'highpass'; hp.frequency.value = 4200;
+      g.gain.setValueAtTime(0.55, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
+      n.connect(hp).connect(g).connect(this.fxBus);
+    }
+    riser(t, dur) {
+      const c = this.ctx, n = this.noise(t, dur + 0.05), bp = c.createBiquadFilter(), g = c.createGain();
+      bp.type = 'bandpass'; bp.Q.value = 2.5;
+      bp.frequency.setValueAtTime(300, t);
+      bp.frequency.exponentialRampToValueAtTime(9000, t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.6, t + dur * 0.97);
+      g.gain.linearRampToValueAtTime(0, t + dur);
+      n.connect(bp).connect(g).connect(this.fxBus);
+      const o = c.createOscillator(), og = c.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(110, t);
+      o.frequency.exponentialRampToValueAtTime(1760, t + dur);
+      og.gain.setValueAtTime(0.0001, t);
+      og.gain.exponentialRampToValueAtTime(0.1, t + dur * 0.97);
+      og.gain.linearRampToValueAtTime(0, t + dur);
+      o.connect(og).connect(this.fxBus);
+      o.start(t); o.stop(t + dur + 0.02);
+    }
   }
 
   /* ---------- secuenciador en vivo ---------- */
@@ -273,6 +328,10 @@
       this.queue = [];
       this.timer = null;
       this.step = 0;
+      this.bar = 0;
+      this.sec = 0;
+      this.done = false;
+      this.finish = 0;
       this.grid = 0;
     }
     ensure() {
@@ -284,11 +343,15 @@
       }
       if (this.ctx.state === 'suspended') this.ctx.resume();
     }
-    start() {
+    /* opts.sec: empieza la canción desde esa sección */
+    start(opts) {
       this.ensure();
       if (this.playing) return;
       this.playing = true;
       this.step = 0;
+      this.bar = 0;
+      this.sec = (opts && opts.sec) || 0;
+      this.done = false;
       this.queue = [];
       this.grid = this.ctx.currentTime + 0.08;
       this.timer = setInterval(() => this.tick(), 25);
@@ -297,8 +360,9 @@
         const now = this.ctx.currentTime;
         while (this.queue.length && this.queue[0].t <= now) {
           const q = this.queue.shift();
-          if (this.hooks.onStep) this.hooks.onStep(q.step);
+          if (this.hooks.onStep) this.hooks.onStep(q.step, q.sec, q.bar);
         }
+        if (this.done && !this.queue.length && now >= this.finish) { this.stop(); return; }
         requestAnimationFrame(loop);
       };
       requestAnimationFrame(loop);
@@ -315,14 +379,31 @@
     tick() {
       const s = this.state;
       const ahead = this.ctx.currentTime + 0.14;
-      while (this.grid < ahead) {
+      while (!this.done && this.grid < ahead) {
         const stepDur = 60 / s.bpm / 4;
+        const sections = s.song.sections;
+        const songMode = s.mode === 'song' && sections.length > 0;
+        if (songMode && this.sec >= sections.length) this.sec = 0;
+        const sec = songMode ? sections[this.sec] : null;
+        const pat = sec ? s.bank[sec.pattern] : s.bank[s.slot];
         const off = this.step % 2 === 1 ? (s.swing / 100) * stepDur * 0.5 : 0;
         const t = this.grid + off;
-        this.engine.triggerStep(s, this.step, t, stepDur);
-        this.queue.push({ step: this.step, t });
+        this.engine.triggerStep(s, this.step, t, stepDur, pat, sec ? sec.layers : null);
+        this.engine.special(sec, this.bar, this.step, t, stepDur);
+        this.queue.push({ step: this.step, t, sec: sec ? this.sec : -1, bar: this.bar });
         this.grid += stepDur;
         this.step = (this.step + 1) % MF.STEPS;
+        if (this.step === 0 && sec) {
+          this.bar++;
+          if (this.bar >= sec.bars) {
+            this.bar = 0;
+            this.sec++;
+            if (this.sec >= sections.length) {
+              if (s.repeat) this.sec = 0;
+              else { this.done = true; this.finish = this.grid; }
+            }
+          }
+        }
       }
     }
     /* Escucha una nota al pintarla en el piano roll. */
@@ -333,15 +414,48 @@
     }
   }
 
-  /* ---------- exportación a WAV ---------- */
-  function encodeWav(buf) {
+  /* ---------- plan de la canción (para exportar) ---------- */
+  /* Lista de compases a renderizar: toda la canción en modo canción, o `bars` repeticiones del bucle. */
+  function plan(s, bars) {
+    const out = [];
+    if (s.mode === 'song' && s.song.sections.length) {
+      s.song.sections.forEach(sec => {
+        for (let b = 0; b < sec.bars; b++) out.push({ pat: s.bank[sec.pattern], mask: sec.layers, sec, bar: b });
+      });
+    } else {
+      for (let b = 0; b < bars; b++) out.push({ pat: s.bank[s.slot], mask: null, sec: null, bar: b });
+    }
+    return out;
+  }
+
+  /* ---------- renderizado sin conexión ---------- */
+  async function renderBuffer(state, bars, opts) {
+    const o = opts || {};
+    const sr = 44100, stepDur = 60 / state.bpm / 4, pl = plan(state, bars);
+    const total = pl.length * 16 * stepDur + 2.5; // cola para delay y reverb
+    const ctx = new OfflineAudioContext(2, Math.ceil(total * sr), sr);
+    const eng = new Engine(ctx, { live: false, only: o.only, flat: o.flat });
+    eng.applyState(state);
+    pl.forEach((b, bi) => {
+      for (let step = 0; step < MF.STEPS; step++) {
+        const off = step % 2 === 1 ? (state.swing / 100) * stepDur * 0.5 : 0;
+        const t = 0.02 + (bi * MF.STEPS + step) * stepDur + off;
+        eng.triggerStep(state, step, t, stepDur, b.pat, b.mask);
+        eng.special(b.sec, b.bar, step, t, stepDur);
+      }
+    });
+    return ctx.startRendering();
+  }
+
+  /* WAV de 16 bits. normalize: ajusta el pico a -1 dBFS (la mezcla); los stems conservan su nivel. */
+  function encodeWav(buf, normalize) {
     const ch = buf.numberOfChannels, n = buf.length, sr = buf.sampleRate;
     let peak = 0;
     for (let c = 0; c < ch; c++) {
       const d = buf.getChannelData(c);
       for (let i = 0; i < n; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; }
     }
-    const gain = peak > 0 ? 0.89 / peak : 1; // normaliza a -1 dBFS
+    const gain = normalize ? (peak > 0 ? 0.89 / peak : 1) : (peak > 0.99 ? 0.99 / peak : 1);
     const view = new DataView(new ArrayBuffer(44 + n * ch * 2));
     const w = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
     w(0, 'RIFF'); view.setUint32(4, 36 + n * ch * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
@@ -363,18 +477,8 @@
   }
 
   async function renderWav(state, bars) {
-    const sr = 44100, steps = bars * MF.STEPS, stepDur = 60 / state.bpm / 4;
-    const total = steps * stepDur + 2.5; // cola para delay y reverb
-    const ctx = new OfflineAudioContext(2, Math.ceil(total * sr), sr);
-    const eng = new Engine(ctx, { live: false });
-    eng.applyState(state);
-    for (let s = 0; s < steps; s++) {
-      const step = s % MF.STEPS;
-      const off = step % 2 === 1 ? (state.swing / 100) * stepDur * 0.5 : 0;
-      eng.triggerStep(state, step, 0.02 + s * stepDur + off, stepDur);
-    }
-    return encodeWav(await ctx.startRendering());
+    return encodeWav(await renderBuffer(state, bars), true);
   }
 
-  Object.assign(MF, { Engine, Player, renderWav });
+  Object.assign(MF, { Engine, Player, plan, renderBuffer, encodeWav, renderWav });
 })(window.MF);

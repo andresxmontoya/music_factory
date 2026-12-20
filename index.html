@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Music Factory — consola de IA para música electrónica</title>
+<title>Music Factory — estudio de canciones con IA</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -13,7 +13,7 @@
     <span class="logo" aria-hidden="true">MF</span>
     <div>
       <h1>MUSIC FACTORY</h1>
-      <p>Consola de IA · 16 pasos · sintetizador y caja de ritmos</p>
+      <p>Estudio de canciones con IA · electrónica · del patrón a la canción completa</p>
     </div>
   </div>
   <div class="scopebox">
@@ -25,20 +25,27 @@
 <main>
 
   <section class="panel ai" aria-labelledby="ai-title">
-    <h2 id="ai-title">Pídele a la IA</h2>
+    <h2 id="ai-title">Pídele una canción a la IA</h2>
     <div class="ai-row">
       <input id="prompt" type="text" autocomplete="off" spellcheck="false"
-             placeholder="Ej.: techno oscuro a 132 bpm en la menor, bajo rodante y lead con eco">
+             placeholder="Ej.: techno oscuro a 132 bpm en la menor, con un breakdown largo y un drop agresivo">
       <button id="btn-generate" class="btn primary" type="button">Generar</button>
     </div>
-    <div class="chips" id="chips" role="group" aria-label="Estilos rápidos"></div>
+    <div class="ai-opts">
+      <div class="kind" role="radiogroup" aria-label="Qué generar">
+        <label><input type="radio" name="kind" value="song" checked> Canción completa</label>
+        <label><input type="radio" name="kind" value="pattern"> Solo un patrón</label>
+      </div>
+      <div class="chips" id="chips" role="group" aria-label="Estilos rápidos"></div>
+    </div>
     <p id="ai-status" class="status" role="status"></p>
     <details id="ai-settings">
       <summary>Conectar con Claude (API)</summary>
       <p class="hint">
-        Con una API key de Anthropic, Claude compone el patrón completo a partir de lo que escribas y puede
-        ajustarlo ("más oscuro", "quita el lead"). La clave se guarda solo en este navegador y se envía
-        directamente a api.anthropic.com. Sin clave, la consola interpreta palabras clave localmente.
+        Con una API key de Anthropic, Claude compone la canción completa a partir de lo que escribas (patrones,
+        estructura, transiciones y sonido) y puede ajustarla: "más oscuro", "quita el lead del drop", "alarga el outro".
+        La clave se guarda solo en este navegador y se envía directamente a api.anthropic.com. Sin clave, la
+        consola interpreta palabras clave localmente.
       </p>
       <div class="key-row">
         <label>API key
@@ -71,14 +78,79 @@
     </label>
 
     <div class="btns">
-      <button id="btn-mutate" class="btn" type="button" title="Cambia un poco el patrón actual">Mutar</button>
-      <button id="btn-random" class="btn" type="button" title="Estilo y patrón al azar">Aleatorio</button>
-      <button id="btn-clear" class="btn" type="button">Limpiar</button>
+      <button id="btn-mutate" class="btn" type="button" title="Cambia un poco el patrón que estás editando">Mutar</button>
+      <button id="btn-random" class="btn" type="button" title="Estilo y canción al azar">Aleatorio</button>
+      <button id="btn-clear" class="btn" type="button" title="Vacía el patrón que estás editando">Limpiar patrón</button>
       <button id="btn-undo" class="btn" type="button" title="Ctrl/Cmd + Z">Deshacer</button>
     </div>
   </section>
 
+  <section class="panel songpanel" aria-labelledby="song-title">
+    <div class="songhead">
+      <h2 id="song-title">Canción</h2>
+      <div class="seg" role="group" aria-label="Modo de reproducción">
+        <button id="mode-loop" class="seg-btn" type="button" aria-pressed="false">Bucle</button>
+        <button id="mode-song" class="seg-btn" type="button" aria-pressed="false">Canción</button>
+      </div>
+      <label class="check"><input type="checkbox" id="repeat"> Repetir</label>
+      <span id="song-info" class="song-info">—</span>
+    </div>
+
+    <div id="timeline" class="timeline" role="list" aria-label="Secciones de la canción"></div>
+
+    <div id="sec-editor" class="sec-editor">
+      <div class="sec-fields">
+        <label class="fld">Nombre
+          <input id="sec-name" type="text" maxlength="24" autocomplete="off">
+        </label>
+        <label class="fld">Compases
+          <select id="sec-bars">
+            <option>1</option><option>2</option><option>4</option><option>8</option>
+            <option>12</option><option>16</option><option>24</option><option>32</option><option>64</option>
+          </select>
+        </label>
+        <label class="fld">Patrón
+          <select id="sec-pattern">
+            <option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option>
+          </select>
+        </label>
+        <div class="fld">Pistas que suenan
+          <div id="sec-layers" class="layers"></div>
+        </div>
+        <div class="fld">Transiciones
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="sec-crash"> Crash al entrar</label>
+            <label class="check"><input type="checkbox" id="sec-riser"> Riser al final</label>
+            <label class="check"><input type="checkbox" id="sec-fill"> Redoble al final</label>
+          </div>
+        </div>
+      </div>
+      <div class="sec-actions">
+        <button id="sec-left" class="btn" type="button" title="Mover antes">◀</button>
+        <button id="sec-right" class="btn" type="button" title="Mover después">▶</button>
+        <button id="sec-play" class="btn" type="button" title="Reproducir desde esta sección">Desde aquí</button>
+        <button id="sec-dup" class="btn" type="button">Duplicar</button>
+        <button id="sec-del" class="btn" type="button">Eliminar</button>
+        <button id="sec-add" class="btn primary" type="button">+ Sección</button>
+      </div>
+    </div>
+    <p id="song-empty" class="hint" hidden>
+      Aún no hay canción. Pídele una a la IA con "Canción completa", elige un estilo rápido o añade secciones a mano.
+    </p>
+  </section>
+
   <section class="panel seqpanel" aria-label="Secuenciador">
+    <div class="slotbar">
+      <span class="lab">Patrón en edición</span>
+      <div id="slots" class="seg" role="group" aria-label="Patrón A a D"></div>
+      <label class="ctl inline">Copiar a
+        <select id="copy-to">
+          <option value="">—</option>
+          <option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option>
+        </select>
+      </label>
+      <span class="hint">Cada sección de la canción elige cuál de los cuatro patrones suena.</span>
+    </div>
     <div class="seqscroll"><div id="seq" class="seq"></div></div>
   </section>
 
@@ -91,7 +163,7 @@
       <label class="ctl">Volumen <input id="fx-master" type="range" min="0" max="1" step="0.01"></label>
     </div>
     <div class="exportbar">
-      <label class="ctl inline">Compases
+      <label class="ctl inline" title="Solo en modo Bucle; en modo Canción se exporta la canción entera">Compases (bucle)
         <select id="bars">
           <option value="4">4</option>
           <option value="8" selected>8</option>
@@ -100,8 +172,11 @@
         </select>
       </label>
       <button id="btn-export" class="btn primary" type="button">Exportar WAV</button>
-      <button id="btn-save" class="btn" type="button">Guardar patrón</button>
-      <button id="btn-load" class="btn" type="button">Cargar patrón</button>
+      <button id="btn-stems" class="btn" type="button" title="Mezcla y un WAV por pista, en un ZIP">Stems (ZIP)</button>
+      <button id="btn-midi" class="btn" type="button" title="Un archivo MIDI con una pista por instrumento">MIDI</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button id="btn-save" class="btn" type="button">Guardar proyecto</button>
+      <button id="btn-load" class="btn" type="button">Cargar proyecto</button>
       <input id="file-load" type="file" accept="application/json,.json" hidden>
     </div>
   </section>
@@ -109,11 +184,12 @@
 </main>
 
 <footer class="foot">
-  <span>Espacio: reproducir / detener · clic o arrastra para pintar pasos · en el piano roll, clic en una nota la borra</span>
+  <span>Espacio: reproducir / detener · clic o arrastra para pintar pasos · doble clic en una sección: reproducir desde ahí</span>
 </footer>
 
 <script src="js/music.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/export.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/app.js"></script>
 </body>

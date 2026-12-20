@@ -1,10 +1,19 @@
-/* Music Factory — teoría musical, generadores de patrones y validación.
- * Todo el estado de la consola vive en un objeto plano (ver defaultState). */
+/* Music Factory — teoría musical, modelo de canción, generadores y validación.
+ *
+ * Modelo de datos (un único objeto plano, ver defaultState):
+ *   bank[0..3]   cuatro patrones (A–D) de un compás de 16 pasos
+ *   song         lista de secciones: cada una elige un patrón, qué pistas suenan y efectos de transición
+ *   tracks       volumen, mute y parámetros de sonido de cada pista. tracks[n].steps / .notes son un
+ *                alias (misma referencia) del patrón que se está editando: bank[slot][n]
+ */
 (function (MF) {
   'use strict';
 
   const STEPS = 16;
   const ROWS = 8; // filas del piano roll: grados 0..7 de la escala
+  const MAX_BARS = 128; // compases máximos de una canción
+  const MAX_SECTIONS = 24;
+  const LETTERS = ['A', 'B', 'C', 'D'];
 
   const NOTE_NAMES = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
 
@@ -36,6 +45,7 @@
   const clone = o => JSON.parse(JSON.stringify(o));
   const blankDrum = () => new Array(STEPS).fill(0);
   const blankNotes = () => new Array(STEPS).fill(null);
+  const numIn = (v, a, b, d) => { v = Number(v); return Number.isFinite(v) ? clamp(v, a, b) : d; };
 
   function wchoice(pairs) {
     const total = pairs.reduce((a, p) => a + p[1], 0);
@@ -67,25 +77,23 @@
     return NOTE_NAMES[(state.root + scaleSemis(state.scale, degree)) % 12];
   }
 
-  /* ---------- estado ---------- */
-  function defaultState() {
-    return {
-      name: 'Patrón vacío',
-      bpm: 128, swing: 0, root: 9, scale: 'menor',
-      fx: { delay: 0.25, reverb: 0.2, drive: 0.2, sidechain: 0.5, master: 0.8 },
-      tracks: {
-        kick: { steps: blankDrum(), vol: 0.95, mute: false },
-        clap: { steps: blankDrum(), vol: 0.75, mute: false },
-        hat: { steps: blankDrum(), vol: 0.6, mute: false },
-        ohat: { steps: blankDrum(), vol: 0.55, mute: false },
-        perc: { steps: blankDrum(), vol: 0.6, mute: false },
-        bass: { notes: blankNotes(), vol: 0.85, mute: false, wave: 'sawtooth', cutoff: 700, res: 6, decay: 0.22, octave: -2 },
-        lead: { notes: blankNotes(), vol: 0.6, mute: false, wave: 'square', cutoff: 2600, res: 3, decay: 0.18, octave: -1 }
-      }
-    };
+  /* ---------- patrones ---------- */
+  function blankPattern() {
+    const p = {};
+    DRUMS.forEach(n => { p[n] = blankDrum(); });
+    MELODIC.forEach(n => { p[n] = blankNotes(); });
+    return p;
+  }
+  function clonePattern(p) {
+    const o = {};
+    TRACKS.forEach(n => { o[n] = p[n].slice(); });
+    return o;
+  }
+  function isEmptyPattern(p) {
+    return DRUMS.every(n => !p[n].some(Boolean)) && MELODIC.every(n => p[n].every(v => v == null));
   }
 
-  /* Convierte "x...x..." / [1,0,..] en un arreglo de 16 pasos 0/1. */
+  /* "x...x..." / [1,0,..] -> 16 pasos 0/1 */
   function toSteps(v) {
     const out = blankDrum();
     if (typeof v === 'string') {
@@ -96,7 +104,7 @@
     }
     return out;
   }
-  /* Convierte "0..3..." / [0,null,3,..] en 16 pasos de grado (0-7) o null. */
+  /* "0..3..." / [0,null,3,..] -> 16 pasos de grado (0-7) o null */
   function toNotes(v) {
     const out = blankNotes();
     if (typeof v === 'string') {
@@ -113,76 +121,191 @@
     }
     return out;
   }
+  /* Lee un patrón (de la IA, de un archivo o de un generador) sobre uno base. */
+  function parsePattern(src, base) {
+    const out = clonePattern(base || blankPattern());
+    if (!src || typeof src !== 'object') return out;
+    DRUMS.forEach(n => {
+      let v = src[n];
+      if (v && typeof v === 'object' && !Array.isArray(v)) v = v.steps;
+      if (v !== undefined) out[n] = toSteps(v);
+    });
+    MELODIC.forEach(n => {
+      let v = src[n];
+      if (v && typeof v === 'object' && !Array.isArray(v)) v = v.notes;
+      if (v !== undefined) out[n] = toNotes(v);
+    });
+    return out;
+  }
+
+  /* ---------- estado ---------- */
+  function defaultState() {
+    return {
+      name: 'Patrón vacío',
+      bpm: 128, swing: 0, root: 9, scale: 'menor',
+      fx: { delay: 0.25, reverb: 0.2, drive: 0.2, sidechain: 0.5, master: 0.8 },
+      slot: 0,
+      mode: 'loop',
+      repeat: false,
+      bank: [blankPattern(), blankPattern(), blankPattern(), blankPattern()],
+      song: { sections: [] },
+      tracks: {
+        kick: { vol: 0.95, mute: false },
+        clap: { vol: 0.75, mute: false },
+        hat: { vol: 0.6, mute: false },
+        ohat: { vol: 0.55, mute: false },
+        perc: { vol: 0.6, mute: false },
+        bass: { vol: 0.85, mute: false, wave: 'sawtooth', cutoff: 700, res: 6, decay: 0.22, octave: -2 },
+        lead: { vol: 0.6, mute: false, wave: 'square', cutoff: 2600, res: 3, decay: 0.18, octave: -1 }
+      }
+    };
+  }
+
+  /* tracks[n].steps / .notes apuntan al patrón que se edita (misma referencia). */
+  function bind(s) {
+    s.slot = clamp(Math.round(s.slot) || 0, 0, LETTERS.length - 1);
+    const p = s.bank[s.slot];
+    DRUMS.forEach(n => { s.tracks[n].steps = p[n]; });
+    MELODIC.forEach(n => { s.tracks[n].notes = p[n]; });
+    return s;
+  }
+  /* Copia sin los alias (para guardar en disco o en el historial). */
+  function serialize(s) {
+    const o = clone(s);
+    TRACKS.forEach(n => { delete o.tracks[n].steps; delete o.tracks[n].notes; });
+    return o;
+  }
+
+  function patternIndex(v) {
+    if (typeof v === 'string' && /^[A-Da-d]$/.test(v.trim())) return v.trim().toUpperCase().charCodeAt(0) - 65;
+    if (typeof v === 'number' && Number.isFinite(v)) return clamp(Math.round(v), 0, LETTERS.length - 1);
+    return 0;
+  }
+  function cleanSection(x, i) {
+    const layers = {};
+    TRACKS.forEach(n => { layers[n] = true; });
+    if (Array.isArray(x.layers)) {
+      const set = x.layers.map(String);
+      TRACKS.forEach(n => { layers[n] = set.includes(n); });
+    } else if (x.layers && typeof x.layers === 'object') {
+      TRACKS.forEach(n => { layers[n] = x.layers[n] !== false; });
+    }
+    const name = x.nombre !== undefined ? x.nombre : x.name;
+    return {
+      name: String(name !== undefined ? name : 'Sección ' + (i + 1)).slice(0, 24),
+      bars: Math.round(numIn(x.bars, 1, 64, 8)),
+      pattern: patternIndex(x.pattern),
+      layers,
+      crash: !!x.crash, riser: !!x.riser, fill: !!x.fill
+    };
+  }
 
   /* Mezcla un parche (de un generador, de la IA o de un archivo) sobre un estado base,
-   * validando y recortando todo. Nunca confía en la forma del parche. */
+   * validando y recortando todo. Nunca confía en la forma del parche.
+   * Acepta el formato de un solo patrón (tracks.kick = "x...") y el de canción
+   * (patterns / bank + sections). */
   function sanitize(patch, base) {
     const s = clone(base || defaultState());
-    if (!patch || typeof patch !== 'object') return s;
-    const num = (v, a, b, d) => { v = Number(v); return Number.isFinite(v) ? clamp(v, a, b) : d; };
+    if (!patch || typeof patch !== 'object') return bind(s);
 
     const name = patch.nombre !== undefined ? patch.nombre : patch.name;
     if (typeof name === 'string' && name.trim()) s.name = name.trim().slice(0, 60);
-    s.bpm = Math.round(num(patch.bpm, 60, 200, s.bpm));
-    s.swing = Math.round(num(patch.swing, 0, 100, s.swing));
-    s.root = Math.round(num(patch.root, 0, 11, s.root));
+    s.bpm = Math.round(numIn(patch.bpm, 60, 200, s.bpm));
+    s.swing = Math.round(numIn(patch.swing, 0, 100, s.swing));
+    s.root = Math.round(numIn(patch.root, 0, 11, s.root));
     if (Object.prototype.hasOwnProperty.call(SCALES, patch.scale)) s.scale = patch.scale;
+    s.slot = Math.round(numIn(patch.slot, 0, LETTERS.length - 1, s.slot));
+    if (patch.mode === 'song' || patch.mode === 'loop') s.mode = patch.mode;
+    if (typeof patch.repeat === 'boolean') s.repeat = patch.repeat;
 
     const fx = patch.fx || {};
     ['delay', 'reverb', 'drive', 'sidechain', 'master'].forEach(k => {
-      s.fx[k] = num(fx[k], 0, 1, s.fx[k]);
+      s.fx[k] = numIn(fx[k], 0, 1, s.fx[k]);
     });
 
-    const T = patch.tracks || {};
-    DRUMS.forEach(n => {
-      const t = T[n];
-      if (t === undefined || t === null) return;
-      const arr = (typeof t === 'object' && !Array.isArray(t)) ? t.steps : t;
-      if (arr !== undefined) s.tracks[n].steps = toSteps(arr);
-      if (t && typeof t === 'object' && !Array.isArray(t)) {
-        s.tracks[n].vol = num(t.vol, 0, 1, s.tracks[n].vol);
-        if (typeof t.mute === 'boolean') s.tracks[n].mute = t.mute;
-      }
-    });
-    MELODIC.forEach(n => {
-      const t = T[n];
-      if (t === undefined || t === null) return;
+    // volumen, mute y parámetros de sonido
+    const T = patch.tracks && typeof patch.tracks === 'object' ? patch.tracks : {};
+    TRACKS.forEach(n => {
       const dst = s.tracks[n];
-      const arr = (typeof t === 'object' && !Array.isArray(t)) ? t.notes : t;
-      if (arr !== undefined) dst.notes = toNotes(arr);
-      if (t && typeof t === 'object' && !Array.isArray(t)) {
-        if (WAVES.includes(t.wave)) dst.wave = t.wave;
-        dst.cutoff = num(t.cutoff, 60, 9000, dst.cutoff);
-        dst.res = num(t.res, 0, 20, dst.res);
-        dst.decay = num(t.decay, 0.04, 1, dst.decay);
-        dst.octave = Math.round(num(t.octave, -3, 1, dst.octave));
-        dst.vol = num(t.vol, 0, 1, dst.vol);
+      const t = T[n];
+      const isObj = t && typeof t === 'object' && !Array.isArray(t);
+      if (isObj) {
+        dst.vol = numIn(t.vol, 0, 1, dst.vol);
         if (typeof t.mute === 'boolean') dst.mute = t.mute;
       }
+      if (MELODIC.includes(n)) {
+        const syn = (patch.synth && typeof patch.synth[n] === 'object' && patch.synth[n]) || (isObj ? t : null);
+        if (syn) {
+          if (WAVES.includes(syn.wave)) dst.wave = syn.wave;
+          dst.cutoff = numIn(syn.cutoff, 60, 9000, dst.cutoff);
+          dst.res = numIn(syn.res, 0, 20, dst.res);
+          dst.decay = numIn(syn.decay, 0.04, 1, dst.decay);
+          dst.octave = Math.round(numIn(syn.octave, -3, 1, dst.octave));
+          dst.vol = numIn(syn.vol, 0, 1, dst.vol);
+        }
+      }
     });
-    return s;
+
+    // patrones
+    if (patch.patterns && typeof patch.patterns === 'object') {
+      LETTERS.forEach((L, i) => { if (patch.patterns[L]) s.bank[i] = parsePattern(patch.patterns[L], s.bank[i]); });
+    } else if (Array.isArray(patch.bank)) {
+      patch.bank.slice(0, LETTERS.length).forEach((p, i) => { if (p) s.bank[i] = parsePattern(p, s.bank[i]); });
+    } else {
+      s.bank[s.slot] = parsePattern(patch.tracks, s.bank[s.slot]); // formato de un solo patrón
+    }
+
+    // secciones de la canción
+    const src = Array.isArray(patch.sections) ? patch.sections
+      : (patch.song && Array.isArray(patch.song.sections) ? patch.song.sections : null);
+    if (src) {
+      const list = [];
+      let total = 0;
+      for (const x of src.slice(0, MAX_SECTIONS)) {
+        if (!x || typeof x !== 'object') continue;
+        const sec = cleanSection(x, list.length);
+        if (total + sec.bars > MAX_BARS) sec.bars = MAX_BARS - total;
+        if (sec.bars < 1) break;
+        total += sec.bars;
+        list.push(sec);
+      }
+      s.song.sections = list;
+      if (list.length && patch.mode !== 'loop') s.mode = 'song';
+    }
+    return bind(s);
   }
+
+  function cloneState(s) { return sanitize(serialize(s), defaultState()); }
+
+  const songBars = s => s.song.sections.reduce((a, x) => a + x.bars, 0);
+  const songSeconds = s => songBars(s) * 16 * (60 / s.bpm / 4);
 
   /* Formato compacto (cadenas de 16 caracteres) para hablar con la IA. */
   function toCompact(s) {
     const str = a => a.map(v => (v ? 'x' : '.')).join('');
     const nstr = a => a.map(v => (v == null ? '.' : String(v))).join('');
-    const syn = tr => ({
-      notes: nstr(tr.notes), wave: tr.wave, cutoff: Math.round(tr.cutoff),
-      res: +tr.res.toFixed(1), decay: +tr.decay.toFixed(2), octave: tr.octave
+    const pat = p => ({
+      kick: str(p.kick), clap: str(p.clap), hat: str(p.hat), ohat: str(p.ohat), perc: str(p.perc),
+      bass: nstr(p.bass), lead: nstr(p.lead)
     });
-    const t = s.tracks;
+    const syn = tr => ({
+      wave: tr.wave, cutoff: Math.round(tr.cutoff), res: +tr.res.toFixed(1),
+      decay: +tr.decay.toFixed(2), octave: tr.octave
+    });
+    const patterns = {};
+    LETTERS.forEach((L, i) => { patterns[L] = pat(s.bank[i]); });
     return {
       nombre: s.name, bpm: s.bpm, swing: s.swing, root: s.root, scale: s.scale,
       fx: {
         delay: +s.fx.delay.toFixed(2), reverb: +s.fx.reverb.toFixed(2),
         drive: +s.fx.drive.toFixed(2), sidechain: +s.fx.sidechain.toFixed(2)
       },
-      tracks: {
-        kick: str(t.kick.steps), clap: str(t.clap.steps), hat: str(t.hat.steps),
-        ohat: str(t.ohat.steps), perc: str(t.perc.steps),
-        bass: syn(t.bass), lead: syn(t.lead)
-      }
+      synth: { bass: syn(s.tracks.bass), lead: syn(s.tracks.lead) },
+      patterns,
+      sections: s.song.sections.map(x => ({
+        nombre: x.name, bars: x.bars, pattern: LETTERS[x.pattern],
+        layers: TRACKS.filter(n => x.layers[n]), crash: x.crash, riser: x.riser, fill: x.fill
+      }))
     };
   }
 
@@ -231,7 +354,7 @@
     return a;
   }
 
-  /* ---------- estilos ---------- */
+  /* ---------- estilos (cada uno genera un patrón base) ---------- */
   const STYLES = {
     techno: {
       label: 'Techno',
@@ -345,9 +468,80 @@
   };
   const STYLE_LIST = Object.keys(STYLES).map(k => ({ key: k, label: STYLES[k].label }));
 
-  function generate(styleKey, base) {
-    const st = STYLES[styleKey] || STYLES.techno;
-    return sanitize(st.make(), base);
+  /* ---------- de un patrón base a una canción ---------- */
+  function breakPattern(A) { // B: sin bombo ni clap, protagonizan bajo y lead
+    const B = clonePattern(A);
+    B.kick = blankDrum();
+    B.clap = blankDrum();
+    B.hat = mk([2, 6, 10, 14]);
+    B.ohat = blankDrum();
+    B.bass = notesAt([0, 8], [[0, 6], [3, 1], [4, 1]]);
+    B.lead = A.lead.some(v => v != null)
+      ? A.lead.map((v, i) => (v != null ? v : (chance(0.18) ? pick([0, 2, 4, 7]) : null)))
+      : arp(pick([[0, 4, 7, 4], [4, 2, 0, 2]]), 0.45);
+    return B;
+  }
+  function dropPattern(A) { // C: más denso que A
+    const C = clonePattern(A);
+    C.hat = A.hat.map((v, i) => (v || (chance(i % 2 ? 0.5 : 0.25) ? 1 : 0)));
+    C.perc = A.perc.map(v => (v || (chance(0.12) ? 1 : 0)));
+    C.bass = A.bass.map(v => (v != null ? v : (chance(0.18) ? 0 : null)));
+    C.lead = A.lead.some(v => v != null)
+      ? A.lead.map(v => (v != null ? v : (chance(0.2) ? pick([0, 2, 4, 7]) : null)))
+      : notesAt(pickN([2, 6, 10, 14], 3), [[4, 2], [7, 2], [2, 1]]);
+    return C;
+  }
+  function introPattern(A) { // D: intro/outro, solo la base rítmica
+    const D = blankPattern();
+    D.kick = A.kick.slice();
+    D.hat = mk([2, 6, 10, 14]);
+    D.perc = A.perc.slice();
+    return D;
+  }
+
+  const sec = (name, bars, pattern, layers, flags) => Object.assign(
+    { name, bars, pattern, layers }, flags || {});
+
+  function sectionsFor(style) {
+    const ALL = TRACKS.slice();
+    const k = style === 'dnb' ? 2 : 1;
+    if (style === 'ambient') {
+      return [
+        sec('Intro', 8, 'B', ['bass', 'lead']),
+        sec('Desarrollo', 16, 'A', ALL),
+        sec('Clímax', 16, 'C', ALL, { crash: true }),
+        sec('Calma', 8, 'B', ['bass', 'lead', 'perc'], { riser: true }),
+        sec('Final', 16, 'D', ['bass', 'lead', 'hat'])
+      ];
+    }
+    return [
+      sec('Intro', 8 * k, 'D', ['kick', 'hat', 'perc']),
+      sec('Build', 8 * k, 'A', ['kick', 'clap', 'hat', 'ohat', 'bass'], { riser: true, fill: true }),
+      sec('Drop', 16 * k, 'C', ALL, { crash: true }),
+      sec('Breakdown', 8 * k, 'B', ['bass', 'lead', 'hat', 'perc'], { riser: true }),
+      sec('Build 2', 8 * k, 'A', ALL, { riser: true, fill: true }),
+      sec('Drop 2', 16 * k, 'C', ALL, { crash: true }),
+      sec('Outro', 8 * k, 'D', ['kick', 'hat', 'perc'])
+    ];
+  }
+
+  function songFromPatch(styleKey, patch, base) {
+    const A = parsePattern(patch.tracks, blankPattern());
+    const p2 = Object.assign({}, patch, {
+      patterns: { A, B: breakPattern(A), C: dropPattern(A), D: introPattern(A) },
+      sections: sectionsFor(styleKey),
+      mode: 'song'
+    });
+    const s = sanitize(p2, base);
+    s.slot = 0;
+    return bind(s);
+  }
+
+  /* kind: 'song' (canción completa) o 'pattern' (solo el patrón en edición) */
+  function generate(styleKey, base, kind) {
+    const key = STYLES[styleKey] ? styleKey : 'techno';
+    const patch = STYLES[key].make();
+    return kind === 'song' ? songFromPatch(key, patch, base) : sanitize(patch, base);
   }
   function randomStyleKey() { return pick(Object.keys(STYLES)); }
 
@@ -363,7 +557,7 @@
   ];
   const PC = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11, do: 0, re: 2, mi: 4, fa: 5, sol: 7, la: 9, si: 11 };
 
-  function localGenerate(text, base) {
+  function localGenerate(text, base, kind) {
     const t = String(text || '').toLowerCase();
     let style = null;
     for (const [k, re] of KEYWORDS) { if (re.test(t)) { style = k; break; } }
@@ -404,31 +598,44 @@
     tweak(/lent|slow|pausad/, 'lento', () => { patch.bpm = Math.max(60, patch.bpm - 10); });
 
     patch.name = STYLES[style].label + (mods.length ? ' · ' + mods.join(', ') : '');
-    return { state: sanitize(patch, base), style: STYLES[style].label };
+    const state = kind === 'song' ? songFromPatch(style, patch, base) : sanitize(patch, base);
+    return { state, style: STYLES[style].label };
   }
 
-  /* ---------- variaciones ---------- */
+  /* ---------- variaciones y edición ---------- */
   function mutate(state, amount) {
     const a = amount == null ? 0.15 : amount;
-    const s = clone(state);
+    const s = cloneState(state);
+    const P = s.bank[s.slot];
     ['hat', 'ohat', 'perc'].forEach(n => {
-      s.tracks[n].steps = s.tracks[n].steps.map(v => (chance(a * 0.6) ? 1 - v : v));
+      P[n] = P[n].map(v => (chance(a * 0.6) ? 1 - v : v));
     });
-    s.tracks.clap.steps = s.tracks.clap.steps.map((v, i) => (!v && i % 2 === 1 && chance(a * 0.12) ? 1 : v));
+    P.clap = P.clap.map((v, i) => (!v && i % 2 === 1 && chance(a * 0.12) ? 1 : v));
     MELODIC.forEach(n => {
-      s.tracks[n].notes = s.tracks[n].notes.map(v => {
+      P[n] = P[n].map(v => {
         if (!chance(a)) return v;
         if (v === null) return chance(0.5) ? pick([0, 2, 4, 7]) : null;
         return chance(0.35) ? null : clamp(v + pick([-2, -1, 1, 2]), 0, ROWS - 1);
       });
     });
     s.name = (state.name || 'Patrón').replace(/ ·? ?var\.$/, '') + ' · var.';
-    return s;
+    return bind(s);
+  }
+  function clearSlot(state) {
+    const s = cloneState(state);
+    s.bank[s.slot] = blankPattern();
+    return bind(s);
+  }
+  function copySlot(state, to) {
+    const s = cloneState(state);
+    if (to !== s.slot && to >= 0 && to < LETTERS.length) s.bank[to] = clonePattern(s.bank[s.slot]);
+    return bind(s);
   }
 
   Object.assign(MF, {
-    STEPS, ROWS, NOTE_NAMES, SCALES, DRUMS, MELODIC, TRACKS, LABELS, WAVES, WAVE_LABELS,
-    STYLE_LIST, clamp, scaleSemis, midiOf, noteName, defaultState, sanitize, toCompact,
-    generate, randomStyleKey, localGenerate, mutate, clone
+    STEPS, ROWS, MAX_BARS, MAX_SECTIONS, LETTERS, NOTE_NAMES, SCALES, DRUMS, MELODIC, TRACKS, LABELS,
+    WAVES, WAVE_LABELS, STYLE_LIST, clamp, scaleSemis, midiOf, noteName, defaultState, blankPattern,
+    isEmptyPattern, bind, serialize, sanitize, cloneState, songBars, songSeconds, toCompact,
+    generate, randomStyleKey, localGenerate, mutate, clearSlot, copySlot, clone
   });
 })(window.MF = window.MF || {});

@@ -15,44 +15,59 @@
   };
 
   const SYSTEM = [
-    'Eres el productor de una consola de música electrónica de 16 pasos (un compás de semicorcheas).',
+    'Eres el productor de una consola de música electrónica. Compones canciones completas con cuatro patrones',
+    '(A, B, C, D) de un compás de 16 pasos (semicorcheas) y una lista de secciones que los ordena.',
     'Respondes SOLO con un objeto JSON válido: sin texto adicional y sin bloques de código.',
     '',
     'Formato:',
     '{',
-    '  "nombre": "título corto del patrón",',
+    '  "nombre": "título corto de la canción",',
     '  "bpm": 60-200,',
     '  "swing": 0-60,',
     '  "root": 0-11 (0=Do, 2=Re, 4=Mi, 5=Fa, 7=Sol, 9=La, 11=Si; los sostenidos van entre medias),',
     '  "scale": "menor" | "mayor" | "dorica" | "frigia" | "armonica" | "pentamenor",',
     '  "fx": { "delay": 0-1, "reverb": 0-1, "drive": 0-1, "sidechain": 0-1 },',
-    '  "tracks": {',
-    '    "kick": "16 caracteres: x = golpe, . = silencio",',
-    '    "clap": "...", "hat": "...", "ohat": "...", "perc": "...",',
-    '    "bass": { "notes": "16 caracteres: dígito 0-7 = grado de la escala (0 tónica, 7 octava), . = silencio",',
-    '              "wave": "sawtooth|square|triangle|sine", "cutoff": 80-8000, "res": 0-18, "decay": 0.05-0.8, "octave": -3 a 1 },',
-    '    "lead": { mismo formato que bass }',
-    '  }',
+    '  "synth": {',
+    '    "bass": { "wave": "sawtooth|square|triangle|sine", "cutoff": 80-8000, "res": 0-18, "decay": 0.05-0.8, "octave": -3 a 1 },',
+    '    "lead": { mismo formato }',
+    '  },',
+    '  "patterns": {',
+    '    "A": { "kick": "16 caracteres: x = golpe, . = silencio", "clap": "...", "hat": "...", "ohat": "...", "perc": "...",',
+    '           "bass": "16 caracteres: dígito 0-7 = grado de la escala (0 tónica, 7 octava), . = silencio", "lead": "..." },',
+    '    "B": { ... }, "C": { ... }, "D": { ... }',
+    '  },',
+    '  "sections": [',
+    '    { "nombre": "Intro", "bars": 8, "pattern": "D", "layers": ["kick","hat"], "crash": false, "riser": false, "fill": false },',
+    '    ...',
+    '  ]',
     '}',
     '',
-    'Reglas:',
+    'Reglas de composición:',
     '- Cada cadena tiene exactamente 16 caracteres. El paso 0 es el primer tiempo; 0, 4, 8 y 12 son los cuatro tiempos; 2, 6, 10 y 14 son los contratiempos.',
-    '- Compón con intención de género: el bajo deja espacio al bombo, el lead no compite con el bajo, el hi-hat abierto va a contratiempo.',
-    '- Un bajo ácido usa res alto (10-17), cutoff bajo (250-600) y notas en muchos pasos. Un pad o lead ambiental usa decay largo y reverb alto.',
-    '- Si recibes el patrón actual y la petición es un ajuste ("más oscuro", "quita el lead", "más rápido"), modifica ese patrón en vez de empezar de cero.',
-    '- Devuelve siempre el patrón completo.'
+    '- Los nombres de pista son exactamente: kick, clap, hat, ohat, perc, bass, lead. "layers" lista las pistas que suenan en esa sección.',
+    '- Da a cada patrón una función: A = groove principal; B = breakdown (sin bombo ni clap, protagonizan bajo y lead); C = drop o punto álgido (el más denso); D = intro/outro (solo base rítmica).',
+    '- Estructura de canción electrónica: intro, build, drop, breakdown, segundo build, segundo drop y outro. La energía sube y baja: añade pistas gradualmente en los builds y quítalas en el outro.',
+    '- "bars" va de 1 a 64 y la suma de todas las secciones no pasa de 128 compases (lo normal: 64 a 96). Como máximo 16 secciones.',
+    '- "riser": true pone un barrido ascendente en los 2 últimos compases de la sección. "fill": true añade un redoble de clap en el último compás. "crash": true marca la entrada de la sección con un platillo. Úsalos antes y en los drops.',
+    '- El bajo deja espacio al bombo, el lead no compite con el bajo y el hi-hat abierto va a contratiempo. Un bajo ácido usa res alto (10-17), cutoff bajo (250-600) y notas en muchos pasos; un lead ambiental usa decay largo y reverb alto.',
+    '',
+    'Si recibes la canción actual y la petición es un ajuste ("más oscuro", "quita el lead del drop", "alarga el outro", "más rápido"), modifica esa canción en vez de empezar de cero. Devuelve siempre la canción completa.'
   ].join('\n');
+
+  const PATTERN_ONLY = '\n\nEsta vez el usuario solo quiere UN patrón: ponlo en "patterns.A", deja B, C y D con todo en silencio ("................") y devuelve "sections" como lista vacía.';
 
   function extractJson(text) {
     const a = text.indexOf('{'), b = text.lastIndexOf('}');
-    if (a < 0 || b <= a) throw new Error('La respuesta no contenía un patrón JSON.');
+    if (a < 0 || b <= a) throw new Error('La respuesta no contenía un JSON.');
     return JSON.parse(text.slice(a, b + 1));
   }
 
-  async function ask(request, state, signal) {
+  /* kind: 'song' (canción completa) o 'pattern' (un patrón) */
+  async function ask(request, state, kind, signal) {
     const key = store.get(KEY);
     if (!key) throw new Error('Falta la API key.');
-    const user = 'Petición: ' + request + '\n\nPatrón actual:\n' + JSON.stringify(MF.toCompact(state));
+    const user = 'Petición: ' + request + '\n\nCanción actual:\n' + JSON.stringify(MF.toCompact(state)) +
+      (kind === 'pattern' ? PATTERN_ONLY : '');
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       signal,
@@ -64,7 +79,7 @@
       },
       body: JSON.stringify({
         model: store.get(MODEL) || DEFAULT_MODEL,
-        max_tokens: 2000,
+        max_tokens: 4000,
         system: SYSTEM,
         messages: [{ role: 'user', content: user }]
       })

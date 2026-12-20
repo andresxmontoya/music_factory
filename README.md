@@ -1,51 +1,44 @@
 # Music Factory
 
-Consola de IA para hacer música electrónica, directamente en el navegador. Es una caja de ritmos, un sintetizador de bajo y lead y un secuenciador de 16 pasos, con una IA que compone el patrón a partir de lo que le escribas.
+Estudio de canciones de música electrónica con IA, 100 % en el navegador. Sin compilar ni instalar: abre `index.html`.
 
-Sin dependencias ni compilación: HTML, CSS y JavaScript puros sobre la Web Audio API.
+Pides una canción, la IA compone los patrones y la estructura, tú la retocas y la exportas para terminarla en tu DAW.
 
-## Cómo usarla
+## Qué hace
 
-Abre `index.html` en el navegador (doble clic) o sírvela localmente:
+- **Canción completa**: cuatro patrones (A–D) de 16 pasos y una línea de tiempo de secciones (intro, build, drop, breakdown, outro…) hasta 128 compases.
+- **Secuenciador**: bombo, clap, hi-hat, hi-hat abierto, percusión, bajo y lead (piano roll por grados de la escala), con swing, sidechain, delay, reverb y saturación.
+- **Transiciones** por sección: crash al entrar, riser en los dos últimos compases y redoble de clap.
+- **IA**: con una API key de Anthropic, Claude compone la canción entera y la ajusta ("más oscuro", "quita el lead del drop", "alarga el outro"). Sin clave, un generador local interpreta palabras clave (estilo, bpm, tonalidad, ambiente).
+- **Estilos rápidos**: techno, house, trance, acid, electro, drum & bass, ambient.
+- **Exportar**: mezcla en WAV, stems en ZIP (mezcla + una pista por instrumento + efectos, alineados) y MIDI (una pista por instrumento, batería en el canal 10).
+- Guardar y cargar proyectos (JSON), deshacer, y guardado automático en el navegador.
 
-```bash
-python3 -m http.server 8000
-# http://localhost:8000
-```
+## Uso
 
-1. Escribe una idea ("trance melódico a 140 bpm en re menor, mucho eco") y pulsa **Generar**, o elige un estilo rápido.
-2. **Espacio** reproduce y detiene.
-3. Edita a mano: clic o arrastra sobre los pasos; en el piano roll del bajo y del lead, clic para poner una nota y clic sobre ella para borrarla.
-4. **Mutar** varía el patrón actual, **Aleatorio** cambia de estilo y **Deshacer** (Ctrl/Cmd + Z) vuelve atrás.
-5. **Exportar WAV** renderiza N compases (con cola de delay y reverb) y los descarga.
+1. Abre `index.html` (o publica la carpeta con GitHub Pages).
+2. Escribe una idea y pulsa **Generar**, o elige un estilo rápido. "Canción completa" crea todo; "Solo un patrón" rellena el patrón que estás editando.
+3. **Espacio** reproduce. En modo *Canción* suena la línea de tiempo; doble clic en una sección reproduce desde ahí. En modo *Bucle* suena solo el patrón en edición.
+4. Edita: clic o arrastra para pintar pasos; en cada sección elige patrón, pistas que suenan y transiciones.
+5. Exporta WAV, stems o MIDI.
 
-## La IA
+## Conectar con Claude
 
-- **Sin clave**: un generador local interpreta palabras clave (estilo, bpm, tonalidad, "oscuro", "profundo", "rápido"…) y construye el patrón con reglas de cada género: techno, house, trance, acid, electro, drum & bass y ambient.
-- **Con una API key de Anthropic** (panel "Conectar con Claude"): Claude compone el patrón completo (ritmos, líneas de bajo y lead, tonalidad, efectos y parámetros del sintetizador) y también ajusta el patrón actual cuando se lo pides: "más oscuro", "quita el lead", "dobla el hi-hat".
-
-La clave se guarda solo en el `localStorage` de tu navegador y se envía directamente a `api.anthropic.com`. Úsala con una clave con límite de gasto y no publiques esta página con una clave dentro. Todo lo que devuelve la IA se valida y se recorta (`sanitize` en `js/music.js`) antes de tocar el estado.
+En *Conectar con Claude (API)* pega tu API key. Se guarda solo en el `localStorage` de tu navegador y las peticiones van directamente a `api.anthropic.com`. El modelo por defecto es `claude-sonnet-5-5` y se puede cambiar.
 
 ## Estructura
 
 ```
 index.html        interfaz
 css/style.css     estilos
-js/music.js       teoría, estado, generadores por género, validación, "IA" local
-js/engine.js      motor de audio, secuenciador en vivo y exportación a WAV
+js/music.js       modelo de datos, escalas, generadores por estilo
+js/engine.js      motor de audio (Web Audio), secuenciador, render sin conexión
+js/export.js      stems en ZIP y MIDI
 js/ai.js          cliente de la API de Anthropic
-js/app.js         interfaz: secuenciador, controles, guardado
+js/app.js         interfaz
 ```
 
-El estado de la consola es un objeto JSON plano (**Guardar patrón** / **Cargar patrón** lo exportan e importan). El mismo `Engine` suena en vivo y se renderiza sin conexión para el WAV.
+## Notas
 
-## Publicarla con GitHub Pages
-
-En el repositorio: *Settings → Pages → Deploy from a branch → `main` / root*.
-
-## Ideas siguientes
-
-- Exportar MIDI además de WAV.
-- Más pistas melódicas (pad, arpegiador) y acordes.
-- Cadena de patrones para armar una canción con secciones.
-- Notas con acento y *slide* para bajos ácidos más fieles.
+- Las secciones aplican máscaras de pistas sobre el patrón que eligen, así que con cuatro patrones se arma una canción larga.
+- Los stems se renderizan sin compresión de master, para que se sumen sin saturar en el DAW.
