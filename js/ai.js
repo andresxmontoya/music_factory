@@ -94,7 +94,7 @@
       },
       body: JSON.stringify({
         model: store.get(MODEL) || DEFAULT_MODEL,
-        max_tokens: 4000,
+        max_tokens: 16000,
         system: SYSTEM,
         messages: [{ role: 'user', content: user }]
       })
@@ -105,6 +105,7 @@
       throw new Error('Error ' + res.status + (detail ? ': ' + detail : ''));
     }
     const data = await res.json();
+    if (data.stop_reason === 'max_tokens') throw new Error('la respuesta de Claude quedó cortada');
     const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
     return extractJson(text);
   }

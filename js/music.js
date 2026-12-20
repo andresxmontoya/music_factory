@@ -505,12 +505,13 @@
       label: 'Cumbia',
       make() {
         return {
-          name: 'Cumbia electrónica', bpm: int(88, 100), swing: int(8, 18), scale: pick(['pentamenor', 'menor']),
+          name: 'Cumbia electrónica', bpm: int(88, 100), swing: int(0, 8), scale: pick(['pentamenor', 'menor']),
           fx: { delay: between(0.2, 0.35), reverb: between(0.2, 0.35), drive: between(0.1, 0.25), sidechain: between(0.3, 0.5) },
           tracks: {
-            kick: mk(pick([[0, 8], [0, 6, 8], [0, 8, 11]])), clap: mk([]), hat: mk([2, 6, 10, 14]), ohat: mk([]), perc: mk([]),
+            // sin muestras: el bombo hace de tambora, el hi-hat de guacharaca (chi-ki-chi) y la percusión de llamador a contratiempo
+            kick: mk(pick([[0, 8], [0, 7, 8], [0, 8, 15]])), clap: mk([]), hat: mk([0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15]), ohat: mk([]), perc: mk([2, 6, 10, 14]),
             // p1 llamador, p2 tambor alegre, p3 tambora, p4 guache/maracas (se oyen cuando asignas muestras)
-            p1: mk([4, 12]), p2: mk(pickN([0, 3, 6, 8, 10, 11, 14], 5)), p3: mk([0, 7, 8, 15]),
+            p1: mk([2, 6, 10, 14]), p2: mk(pickN([0, 3, 6, 8, 10, 11, 14], 5)), p3: mk([0, 7, 8, 15]),
             p4: mk([0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15]),
             bass: { notes: notesAt([0, 6, 8, 14], [[0, 6], [4, 2], [2, 1]]), wave: 'sine', cutoff: int(500, 900), res: between(1, 3), decay: between(0.18, 0.3), octave: -2 },
             lead: { notes: notesAt(pickN([2, 4, 6, 10, 12, 14], 4), [[4, 3], [2, 2], [0, 2], [7, 1]]), wave: 'triangle', cutoff: int(2200, 3600), res: between(1, 3), decay: between(0.12, 0.22), octave: -1 }

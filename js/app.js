@@ -1320,7 +1320,11 @@
           if (kind === 'mix') {
             try { measured = MF.dsp.analyze(await MF.renderBuffer(state, exportInfo().bars)); MF.lastAnalysis = measured; } catch (e) { /* sin análisis */ }
           }
-          const patch = await MF.ai.ask(text, state, kind, undefined, measured);
+          const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 120000);
+          let patch;
+          try { patch = await MF.ai.ask(text, state, kind, ctl.signal, measured); }
+          catch (e) { throw ctl.signal.aborted ? new Error('Claude tardó más de 2 minutos en responder') : e; }
+          finally { clearTimeout(timer); }
           replaceState(applyAi(patch, kind));
           if (kind !== 'mix') { selSec = 0; paintSong(); }
           setStatus(kind === 'mix' ? 'Mezcla ajustada por Claude.' : 'Listo: ' + state.name + ' · compuesto por Claude.', 'ok');
